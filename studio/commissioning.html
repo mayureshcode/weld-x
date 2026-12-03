@@ -205,7 +205,7 @@ localGoalRot=pointAnchors[0].object.getWorldQuaternion(new T.Quaternion()).inver
 function candidateSurfaceLines(){
 workpieceMesh.updateWorldMatrix(true,false);
 const mesh=workpieceMesh,g=mesh.geometry,p=g.attributes.position,total=Math.floor((g.index?g.index.count:p.count)/3),near=workpieceHit.clone().applyMatrix4(mesh.matrixWorld);
-const pool=[];const stride=Math.max(1,Math.ceil(total/1600));
+const pool=[],referenceTip=fk(zero(),base).pos;const stride=Math.max(1,Math.ceil(total/1600));
 for(let i=0;i<total;i+=stride){
 const tri=triangleAt(mesh,i);if(!tri||tri.getArea()<.000015)continue;
 const center=tri.getMidpoint(V()),normal=tri.getNormal(V());
@@ -215,7 +215,7 @@ const a=u.clone().lerp(v,.15).lerp(center,.15),b=v.clone().lerp(u,.15).lerp(cent
 if(a.distanceTo(b)>.075){const m=a.clone().lerp(b,.5),d=b.clone().sub(a).normalize();a.copy(m).addScaledVector(d,-.0375);b.copy(m).addScaledVector(d,.0375);}
 if(a.distanceTo(b)<.012)continue;
 const localN=normal.applyMatrix3(new T.Matrix3().getNormalMatrix(mesh.matrixWorld.clone().invert())).normalize();
-pool.push({a,b,n:localN,near:center.distanceTo(near),far:Math.min(a.distanceTo(fk(zero(),base).pos),b.distanceTo(fk(zero(),base).pos))});
+pool.push({a,b,n:localN,near:center.distanceTo(near),far:Math.min(a.distanceTo(referenceTip),b.distanceTo(referenceTip))});
 }
 const nearSorted=[...pool].sort((a,b)=>a.near-b.near),farSorted=[...pool].sort((a,b)=>b.far-a.far);
 return [...new Set([...nearSorted.slice(0,12),...farSorted.slice(0,12),...nearSorted.filter((_,i)=>i%Math.max(1,Math.floor(nearSorted.length/12))===0).slice(0,12)])];
