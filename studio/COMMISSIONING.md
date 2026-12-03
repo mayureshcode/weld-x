@@ -27,3 +27,11 @@ The examples are generated test lines, not certified workpiece weld seams. A num
 ## Verification at this checkpoint
 
 JavaScript module syntax was parsed. The actual solver functions were exercised with the repository's Three.js r160 math classes, stored reconstruction data, rounded first-frame transforms from the development logs, and a synthetic TCP (not the physical torch tip). A nominal three-waypoint path passed with 0.046 mm maximum residual, an intentionally distant target failed, and a six-waypoint recovery test passed after a +0.2 m X relocation (0/6 before, 6/6 after; 0.037 mm maximum residual). An optional orientation-hold example also passed. These are synthetic numerical checks, not end-to-end browser or Gazebo validation. The actual GLB and local browser rendering must still be verified on the developer's laptop.
+
+## Positioner indexing and workpiece frames
+
+The Position workpiece slider samples only the positioner's authored transform channels, plus external assemblies that are identified as rigidly associated with a named positioner group. It does not replay robot motion. Select a pose, then pick both seam endpoints on the same surface or recognized moving assembly. Endpoints and optional held link orientation are stored in that local frame; changing the positioner pose transforms them into world coordinates and invalidates the program and recommendation. Regenerate before running. Synthetic world-space example lines are cleared when indexing the table.
+
+The slider represents authored animation time, not an independently commanded or calibrated physical positioner angle. This is index-and-weld: the table is stationary during generated seam playback. Continuous coordinated robot/positioner planning remains future work. External workpiece mapping requires visual verification against the actual GLB; independently moving or unclassified objects are not automatically bound to the positioner.
+
+Verification: module syntax parsed; a synthetic 90-degree quaternion track using the repository's Three.js math classes rotated both local-frame seam endpoints correctly, preserved the robot position, invalidated the previous program, and restored the endpoints at reference pose. The actual GLB and browser UI still require local verification.
