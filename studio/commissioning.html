@@ -35,13 +35,14 @@ button.primary{background:#d89924;color:#12161b;font-weight:700;border-color:#ff
 <small id="tablenote">Authored positioner poses; not independent motor angles.</small></section>
 <section><h2>03 / Define welding path</h2><button id="tip" class="wide">Select torch tip in 3D</button><small id="tipnote">Select the actual torch tip after entering New program.</small><button id="mount" class="wide">Attach detached torch (if needed)</button><small id="mountnote">Checking authored attachment relationships…</small>
 <button id="marker" class="wide">Use wrist marker (demo only)</button>
+<button id="workpiece" class="wide">Select workpiece surface in 3D</button><small id="workpiecenote">Select the actual grey part, not the blue fixture or enclosure.</small>
 <div class="row"><button id="pick">Pick start / end</button><button id="clear">Clear path</button></div>
 <small>Pick both points on the same moving workpiece assembly or fixed surface. Points are stored in that assembly’s local frame, so they follow the table. Changing the table pose requires a new validation.</small><div id="seamframe" class="muted"></div>
 <p><label for="orientation">Torch orientation</label><br><select id="orientation" class="wide"><option value="axis" selected>Align torch to workpiece</option><option value="hold">Hold current wrist orientation</option><option value="position">Position only (diagnostic)</option></select></p>
 <button id="axiscal" class="wide">Calibrate torch axis (tip → rear)</button><small id="axisnote">Select tip first, then a point on the straight nozzle axis behind the tip.</small>
 <p><label>Travel tilt: <output id="tiltval">0°</output><input id="tilt" type="range" min="-20" max="20" step="1" value="0" style="width:100%"></label><br><label><input id="flipnormal" type="checkbox"> Reverse surface normal</label><br><small>0° means perpendicular to the selected surface. Roll is free. Tilt and surface normal are geometric targets, not qualified welding settings.</small></p>
 <div class="row"><button id="example">Reachable example</button><button id="challenge">Find recovery example</button></div>
-<small>Examples are algorithmically generated test lines, not CAD-certified weld seams.</small>
+<small>Examples search straight segments on the selected mesh, not free space. Verify that the selected surface and seam represent the intended weld.</small>
 <button id="generate" class="wide primary">Generate program</button></section>
 <section><h2>04 / Result</h2><div id="status">Define a path to begin.</div><div id="metrics"></div>
 <button id="search" class="wide" disabled>Find recommended position</button><div id="recommendation"></div>
@@ -66,14 +67,15 @@ new ResizeObserver(()=>{const w=$("view").clientWidth,h=$("view").clientHeight;i
 let model,root,links,ref,rel,axes,pivots,lo,hi,mid,parentWorld,rootPos,rootRot,rootScale,mixer,action,duration;
 let mode="auto",playing=false,busy=false,selection=null,tip=null,tipLink=5,tipName="",points=[],goalRot=null,plan=null,recommend=null,jobSeed=null,base=[0,0,0],q=Array(6).fill(0),run=null,previous=performance.now();
 let positionerRoot=null,tableBindings=[],tableOwners=new Map(),tableTime=0,pointAnchors=[],localGoalRot=null;
-let torchAxis=null,tipOwner=null;let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
+let workpieceMesh=null,workpieceHit=null;let torchAxis=null,tipOwner=null;let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
 const wait=()=>new Promise(r=>setTimeout(r,0));
 function message(s,color="#e8edf3"){$("status").textContent=s;$("status").style.color=color;}
 function clearGroup(g){while(g.children.length){const o=g.children[0];g.remove(o);o.geometry?.dispose();o.material?.dispose();}}
 function clearRec(){recommend=null;clearGroup(marks);$("recommendation").textContent="";}
 function sync(){const ready=!!root,eng=mode==="engineering";for(const id of ["auto","commission","play","restart","speed","timeline"])$(id).disabled=!ready||busy||run!==null;
-for(const id of ["tip","marker","mount","pick","clear","orientation","axiscal","tilt","flipnormal","example","challenge","generate","resetbase"])$(id).disabled=!ready||!eng||busy||run!==null;
-for(const id of ["pick","example","challenge","generate"])$(id).disabled||=!tip;
+for(const id of ["tip","marker","mount","workpiece","pick","clear","orientation","axiscal","tilt","flipnormal","example","challenge","generate","resetbase"])$(id).disabled=!ready||!eng||busy||run!==null;
+for(const id of ["pick","example","challenge","generate"])$(id).disabled||=!tip||!workpieceMesh;
+for(const id of ["example","challenge"])$(id).disabled||=$("orientation").value==="axis"&&!torchAxis;
 for(const id of ["tablepose","tablehome","tableprev","tablenext"])$(id).disabled=!ready||!eng||busy||!!run||!tableBindings.length;
 $("axiscal").disabled||=!tip||tipLink!==5||!tipOwner;
 $("tilt").disabled||=$("orientation").value!=="axis";$("flipnormal").disabled||=$("orientation").value!=="axis";
@@ -145,12 +147,14 @@ return n.multiplyScalar(Math.cos(tilt)).addScaledVector(tangent,Math.sin(tilt)).
 }
 function currentJob(){
 if(points.length!==2)return null;
+if(!workpieceMesh||pointAnchors.length!==2)throw Error("Select a workpiece and define a surface seam first.");
+if(!onSelectedSurface(points[0],points[1]))throw Error("The straight seam leaves the selected mesh surface. Choose a shorter segment or a flat face.");
 const kind=$("orientation").value;
 if(kind==="axis"&&!torchAxis)throw Error("Calibrate the torch axis first: select tip, then rear of the straight nozzle.");
 const orientation=kind==="axis"?{axis:seamDirection()}:kind==="hold"?goalRot:null;
 return makePath(points[0],points[1],orientation,jobSeed);
 }
-function draw(color=0x47a9ff){clearGroup(overlay);for(const p of points){const mesh=new T.Mesh(new T.SphereGeometry(.012,12,12),new T.MeshBasicMaterial({color,depthTest:false}));mesh.position.copy(p);mesh.renderOrder=3;overlay.add(mesh);}
+function draw(color=0x47a9ff){clearGroup(overlay);for(const p of points){const mesh=new T.Mesh(new T.SphereGeometry(.004,12,12),new T.MeshBasicMaterial({color,depthTest:false}));mesh.position.copy(p);mesh.renderOrder=3;overlay.add(mesh);}
 if(points.length===2){const line=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color,depthTest:false}));line.renderOrder=4;overlay.add(line);
 if($("orientation").value==="axis"&&torchAxis&&pointAnchors.length===2){try{const d=seamDirection(),p=points[0].clone().lerp(points[1],.5);const arrow=new T.ArrowHelper(d,p,.10,0xffbf47,.025,.014);overlay.add(arrow);}catch(e){/* Generate reports invalid geometry. */}}
 }}
@@ -161,6 +165,85 @@ points=pointAnchors.map(a=>a.local.clone().applyMatrix4(a.object.matrixWorld));
 if(localGoalRot&&pointAnchors[0])goalRot=pointAnchors[0].object.getWorldQuaternion(new T.Quaternion()).multiply(localGoalRot.clone()).normalize();
 }
 function clearAnchors(){pointAnchors=[];localGoalRot=null;$("seamframe").textContent="";}
+function clearWorkpiece(){workpieceMesh=null;workpieceHit=null;$("workpiecenote").textContent="Select the actual grey part, not the blue fixture or enclosure.";}
+function triangleAt(mesh,i){
+const g=mesh.geometry,p=g?.attributes?.position,index=g?.index;if(!p)return null;
+const j=3*i;if(j+2>=(index?index.count:p.count))return null;
+const vs=[0,1,2].map(k=>V().fromBufferAttribute(p,index?index.getX(j+k):j+k).applyMatrix4(mesh.matrixWorld));
+return new T.Triangle(...vs);
+}
+function onSelectedSurface(a,b){
+if(!workpieceMesh)return false;
+workpieceMesh.updateWorldMatrix(true,false);
+const count=Math.max(3,Math.ceil(a.distanceTo(b)/.004)+1);
+if(count>550)return false;
+const n0=pointAnchors[0]?.normal,owner=pointAnchors[0]?.object;
+if(!n0||!owner)return false;
+const n=n0.clone().applyMatrix3(new T.Matrix3().getNormalMatrix(owner.matrixWorld)).normalize();
+const probe=new T.Raycaster(),maxDistance=.002;
+for(let i=0;i<count;i++){
+const p=a.clone().lerp(b,i/(count-1));let found=false;
+for(const sign of [1,-1]){
+const d=n.clone().multiplyScalar(sign);
+probe.set(p.clone().addScaledVector(d,maxDistance),d.clone().negate());probe.near=0;probe.far=2*maxDistance;
+if(probe.intersectObject(workpieceMesh,false).some(h=>h.point.distanceTo(p)<=.0015)){found=true;break;}
+}
+if(!found)return false;
+}
+return true;
+}
+function chooseWorkpiece(hit){
+workpieceMesh=hit.object;workpieceHit=workpieceMesh.worldToLocal(hit.point.clone());points=[];clearAnchors();selection=null;jobSeed=null;
+$("workpiecenote").textContent="Selected: "+(workpieceMesh.name||"mesh")+" · confirm this is the actual weld part";
+invalidate();$("badge").textContent="Workpiece selected · pick a seam or find a surface example";
+}
+function setSurfaceLine(a,b,n){
+const h0={object:workpieceMesh,point:a,face:{normal:n}},h1={object:workpieceMesh,point:b,face:{normal:n}};
+pointAnchors=[surfaceAnchor(h0),surfaceAnchor(h1)];points=[a.clone(),b.clone()];goalRot=fk(q,base).rot;
+localGoalRot=pointAnchors[0].object.getWorldQuaternion(new T.Quaternion()).invert().multiply(goalRot.clone());jobSeed=null;selection=null;describeAnchor();
+}
+function candidateSurfaceLines(){
+workpieceMesh.updateWorldMatrix(true,false);
+const mesh=workpieceMesh,g=mesh.geometry,p=g.attributes.position,total=Math.floor((g.index?g.index.count:p.count)/3),near=workpieceHit.clone().applyMatrix4(mesh.matrixWorld);
+const pool=[];const stride=Math.max(1,Math.ceil(total/1600));
+for(let i=0;i<total;i+=stride){
+const tri=triangleAt(mesh,i);if(!tri||tri.getArea()<.000015)continue;
+const center=tri.getMidpoint(V()),normal=tri.getNormal(V());
+const pairs=[[tri.a,tri.b],[tri.b,tri.c],[tri.c,tri.a]].sort((a,b)=>b[0].distanceToSquared(b[1])-a[0].distanceToSquared(a[1]));
+const [u,v]=pairs[0],dir=v.clone().sub(u),length=dir.length();if(length<.018)continue;
+const a=u.clone().lerp(v,.15).lerp(center,.15),b=v.clone().lerp(u,.15).lerp(center,.15);
+if(a.distanceTo(b)>.075){const m=a.clone().lerp(b,.5),d=b.clone().sub(a).normalize();a.copy(m).addScaledVector(d,-.0375);b.copy(m).addScaledVector(d,.0375);}
+if(a.distanceTo(b)<.012)continue;
+const localN=normal.applyMatrix3(new T.Matrix3().getNormalMatrix(mesh.matrixWorld.clone().invert())).normalize();
+pool.push({a,b,n:localN,near:center.distanceTo(near),far:Math.min(a.distanceTo(fk(zero(),base).pos),b.distanceTo(fk(zero(),base).pos))});
+}
+const nearSorted=[...pool].sort((a,b)=>a.near-b.near),farSorted=[...pool].sort((a,b)=>b.far-a.far);
+return [...new Set([...nearSorted.slice(0,12),...farSorted.slice(0,12),...nearSorted.filter((_,i)=>i%Math.max(1,Math.floor(nearSorted.length/12))===0).slice(0,12)])];
+}
+async function findSurfaceExample(recovery){
+if(!workpieceMesh)throw Error("Select the actual workpiece first.");
+selection=null;plan=null;clearRec();points=[];clearAnchors();draw();$("metrics").textContent="";
+const candidates=candidateSurfaceLines(),shifts=offsets().filter(d=>Math.abs(d[2])<1e-9&&Math.abs(shifted(base,d)[0])<=.2000001&&Math.abs(shifted(base,d)[1])<=.2000001).slice(0,24);
+let tested=0,placements=0;
+for(const candidate of candidates){
+setSurfaceLine(candidate.a,candidate.b,candidate.n);
+let job;try{job=currentJob();}catch(e){continue;}if(!job)continue;
+tested++;message("Checking workpiece seam "+tested+" / "+candidates.length+"…");await wait();
+const initial=testPath(job,base);
+if(!recovery&&initial.ok){present(initial);message("WORKPIECE SEAM FOUND · KINEMATIC PROGRAM PASSED","#53e09a");return;}
+if(recovery&&!initial.ok){
+for(const d of shifts){
+const next=shifted(base,d);placements++;const result=testPath(job,next);
+if(result.ok){present(initial);message("WORKPIECE RECOVERY CASE FOUND · original configuration failed","#ff777c");$("recommendation").textContent="A passing relocation was found while testing this same surface seam. Click Find recommended position to compare placements.";return;}
+if(placements%3===0)await wait();
+if(placements>=96)break;
+}
+}
+if(placements>=96)break;
+}
+points=[];clearAnchors();invalidate();
+message("No "+(recovery?"recoverable":"reachable")+" surface seam found within "+tested+" seam tests and "+placements+" placement checks. Try another workpiece face, table pose or manually selected seam.","#ff777c");
+}
 function describeAnchor(){const a=pointAnchors[0];$("seamframe").textContent=a?"Seam frame: "+a.object.name+(a.moving?" · positioner-linked":" · fixed surface"):"Test line: world coordinates";}
 function surfaceAnchor(hit){
 let candidate=null;
@@ -176,7 +259,7 @@ function invalidate(){plan=null;clearRec();$("metrics").textContent="";draw();me
 function setPoints(a,b,seed=null,orientation=null){clearAnchors();points=[a.clone(),b.clone()];jobSeed=seed?copy(seed):null;goalRot=orientation||fk(q,base).rot;selection=null;describeAnchor();invalidate();}
 function present(result){plan=result;draw(result.ok?0x53e09a:0xff555f);message(result.ok?"KINEMATIC PROGRAM PASSED":"PROGRAM NOT FEASIBLE IN TESTED CONFIGURATION",result.ok?"#53e09a":"#ff777c");$("metrics").textContent=result.reason+"\nValidated prefix: "+result.solved+" / "+result.count+" waypoints\nSeam: "+(result.distance*1000).toFixed(1)+" mm\nNominal seam time: "+(result.distance/SPEED).toFixed(1)+" s\n"+(result.ok?"Max sampled/interpolated error: "+(result.error*1000).toFixed(2)+" mm\nMax joint step: "+(result.maxStep*deg).toFixed(1)+"°\nOrientation: "+($("orientation").value==="position"?"not constrained":(result.angle*deg).toFixed(2)+"° max sampled error"):"No execution permitted.");sync();}
 async function task(fn){if(busy||run)return;busy=true;sync();try{await wait();await fn();}catch(e){message(e.message,"#ff777c");console.error(e);}finally{busy=false;sync();}}
-function enter(){playing=false;action.reset().play();mixer.setTime(0);mode="engineering";applyTablePose(0);base=[0,0,0];q=zero();points=[];clearAnchors();selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";}
+function enter(){playing=false;action.reset().play();mixer.setTime(0);mode="engineering";applyTablePose(0);base=[0,0,0];q=zero();points=[];clearAnchors();clearWorkpiece();selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";}
 function authored(){applyTablePose(0);clearAnchors();for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}run=null;playing=false;mode="auto";selection=null;clearGroup(overlay);clearRec();plan=null;base=[0,0,0];baseMatrix(base).decompose(root.position,root.quaternion,root.scale);action.reset().play();mixer.setTime(0);$("play").textContent="Play animation";$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";sync();}
 function selectedTip(hit,index,owner=null){torchAxis=null;tipOwner=owner;$("axisnote").textContent="Select rear point on the straight nozzle axis to calibrate.";tipLink=index;tip=links[index].worldToLocal(hit.clone());tipName="User-selected TCP on assembly "+(index+1);$("tipnote").textContent=tipName;points=[];clearAnchors();selection=null;invalidate();showState();$("badge").textContent="TCP selected · select seam start and end";}
 function isUnder(o,ancestor){for(let p=o;p;p=p.parent)if(p===ancestor)return true;return false;}
@@ -254,7 +337,8 @@ attachments.push(captureAttachment(o,5,true));attachments.sort((a,b)=>depth(a.ob
 }
 const ray=new T.Raycaster();let down=null;
 renderer.domElement.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY];});
-renderer.domElement.addEventListener("pointerup",e=>{if(!selection||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const rect=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),camera);const hits=ray.intersectObject(model,true);
+renderer.domElement.addEventListener("pointerup",e=>{if(busy||run||!selection||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const rect=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),camera);const hits=ray.intersectObject(model,true);
+if(selection==="workpiece"){const h=hits.find(h=>h.object.isMesh);if(!h||isUnder(h.object,root)||attachments.some(a=>isUnder(h.object,a.object))){$("badge").textContent="Select the actual workpiece mesh, not the robot";return;}chooseWorkpiece(h);return;}
 if(selection==="mount"){const h=hits.find(h=>h.object.isMesh);if(h)manualMount(h);return;}
 if(selection==="tip"||selection==="axis"){
 const h=hits.find(h=>h.object.isMesh);if(!h)return;let index=links.findIndex(l=>isUnder(h.object,l));const attached=attachments.filter(a=>isUnder(h.object,a.object)).sort((a,b)=>depth(b.object)-depth(a.object))[0];if(attached)index=attached.link;
@@ -264,7 +348,7 @@ if(axis.length()<.008){$("badge").textContent="Choose a rear point at least 8 mm
 torchAxis=axis.normalize();selection=null;$("axisnote").textContent="Torch axis calibrated from two selected CAD points (approximate).";invalidate();showState();$("badge").textContent="Torch direction calibrated · choose seam";return;}
 if(index<0){$("badge").textContent="Torch not mapped. Use Attach detached torch, then select its tip.";return;}selectedTip(h.point,index,attached?.object||links[index]);
 }
-else{const h=hits.find(h=>h.object.isMesh);if(!h||isUnder(h.object,root)||attachments.some(a=>isUnder(h.object,a.object))){$("badge").textContent="Select a visible workpiece surface, not the robot";return;}
+else{const h=hits.find(h=>h.object.isMesh);if(!h||h.object!==workpieceMesh||isUnder(h.object,root)||attachments.some(a=>isUnder(h.object,a.object))){$("badge").textContent="Select a point on the chosen workpiece mesh";return;}
 if(selection==="start"){
 const a=surfaceAnchor(h);pointAnchors=[a];points=[h.point.clone()];goalRot=fk(q,base).rot;
 localGoalRot=a.object.getWorldQuaternion(new T.Quaternion()).invert().multiply(goalRot.clone());jobSeed=null;selection="end";describeAnchor();invalidate();$("badge").textContent="Click seam END on the same assembly";
@@ -291,19 +375,13 @@ $("tilt").oninput=()=>{$("tiltval").value=$("tilt").value+"°";invalidate();};$(
 $("mount").onclick=()=>{q=zero();base=[0,0,0];showState();tip=null;torchAxis=null;tipOwner=null;points=[];clearAnchors();invalidate();selection="mount";$("badge").textContent="Reference pose: click the detached torch component to mount it on J6";};
 $("marker").onclick=()=>{root.updateWorldMatrix(true,true);const box=new T.Box3().setFromObject(links[5]);selectedTip(box.getCenter(V()),5);$("orientation").value="position";invalidate();tipName="Wrist bounding-box centre — illustrative marker, NOT calibrated torch TCP";$("tipnote").textContent=tipName;};
 $("tablepose").oninput=e=>indexTable(e.target.value);$("tablehome").onclick=()=>indexTable(0);$("tableprev").onclick=()=>indexTable(tableTime-5);$("tablenext").onclick=()=>indexTable(tableTime+5);
+$("workpiece").onclick=()=>{selection="workpiece";$("badge").textContent="Click the actual grey workpiece, not its fixture";};
 $("pick").onclick=()=>{selection="start";points=[];clearAnchors();invalidate();$("badge").textContent="Click seam START on workpiece";};
 $("clear").onclick=()=>{points=[];clearAnchors();selection=null;jobSeed=null;invalidate();};
 $("orientation").onchange=()=>{if(tip&&points.length===2&&!goalRot)goalRot=fk(q,base).rot;invalidate();};
 $("generate").onclick=()=>task(async()=>{selection=null;const job=currentJob();if(!job)throw Error("Choose two distinct points, with a seam under 2.14 m.");clearRec();message("Calculating welding program…");await wait();present(testPath(job,base));});
-$("example").onclick=()=>task(async()=>{if($("orientation").value==="axis")$("orientation").value="position";const job=exampleLine(mid,base);if(!job)throw Error("Could not construct an example for this TCP.");setPoints(job.a,job.b,job.seed,job.orientation||fk(mid,base).rot);message("Computed test line ready (surface-alignment not evaluated). Click Generate program.");});
-$("challenge").onclick=()=>task(async()=>{
-if($("orientation").value==="axis")$("orientation").value="position";selection=null;clearRec();plan=null;points=[];clearAnchors();draw();$("metrics").textContent="";message("Finding a genuine recovery test case…");await wait();
-const shifts=[[.2,0,0],[-.2,0,0],[0,.2,0],[0,-.2,0],[.2,.2,0],[-.2,.2,0],[.2,-.2,0],[-.2,-.2,0]];
-let candidates=[mid];for(let k=0;k<96;k++)candidates.push(lo.map((v,i)=>v+(hi[i]-v)*((Math.sin((k+1)*12.9898+(i+1)*78.233)*43758.5453)%1+1)%1));
-let trials=0;
-for(const d of shifts){const delta=V(d[0],d[1],0).transformDirection(parentWorld);const sorted=candidates.map(s=>({s,score:fk(s,base).pos.dot(delta)})).sort((a,b)=>b.score-a.score);
-for(const {s} of sorted.slice(0,4)){trials++;const proposed=shifted(base,d);if(Math.abs(proposed[0])>.2000001||Math.abs(proposed[1])>.2000001||Math.abs(proposed[2])>.3000001)continue;const job=exampleLine(s,proposed);if(!job)continue;const recover=testPath(job,proposed);if(!recover.ok)continue;const original=testPath(job,base);if(!original.ok){setPoints(job.a,job.b,job.seed,job.orientation||fk(s,proposed).rot);message("Recovery test discovered after "+trials+" trials. Click Generate program to observe the initial failure.");return;}await wait();}await wait();}
-message("No recovery example was found within "+trials+" trials. Pick a different TCP or path. No result fabricated.","#ff777c");});
+$("example").onclick=()=>task(async()=>findSurfaceExample(false));
+$("challenge").onclick=()=>task(async()=>findSurfaceExample(true));
 $("search").onclick=()=>task(async()=>{selection=null;const job=currentJob();if(!job||!plan||plan.ok)return;clearRec();const list=offsets();let tried=0;
 for(const d of list){const b=shifted(base,d);if(Math.abs(b[0])>.2000001||Math.abs(b[1])>.2000001||Math.abs(b[2])>.3000001)continue;message("Testing alternative placement "+(++tried)+" / "+list.length+"…");await wait();const r=testPath(job,b);if(r.ok){recommend={b,result:r,tried};markBase(b);message("QUALIFYING KINEMATIC PLACEMENT FOUND","#ffbf47");$("recommendation").textContent="Tested "+tried+" placements; first passing in displacement-cost order.\nΔX "+(d[0]*1000).toFixed(0)+" mm · ΔY "+(d[1]*1000).toFixed(0)+" mm · yaw "+(d[2]*deg).toFixed(1)+"°\nBefore: "+plan.solved+"/"+plan.count+" · after: "+r.solved+"/"+r.count+" sampled waypoints.\nApproval required. Fixed path unchanged.";return;}}
 message("No passing placement found among "+tried+" tested candidates. Program remains blocked.","#ff777c");});
