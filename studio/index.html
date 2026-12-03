@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>WELD-X | Animation Studio</title>
+
+<style>
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  background:#101318;
+  color:#eee;
+  font-family:Arial,sans-serif;
+  overflow:hidden;
+}
+header {
+  position:absolute;
+  top:0;
+  width:100%;
+  padding:20px 30px;
+  background:#171b22e8;
+  border-bottom:1px solid #333;
+  z-index:10;
+}
+h1 { margin:0; color:#ffb526; font-size:26px; }
+.subtitle { color:#aeb7c4; margin-top:6px; }
+.controls {
+  position:absolute;
+  bottom:25px;
+  left:5%;
+  width:90%;
+  padding:20px;
+  background:#171b22ed;
+  border:1px solid #424952;
+  border-radius:10px;
+  z-index:10;
+}
+button,select {
+  background:#262d36;
+  color:white;
+  padding:11px 20px;
+  border:1px solid #525c68;
+  border-radius:5px;
+  cursor:pointer;
+}
+button:hover { background:#996700; }
+input[type=range] {
+  width:100%;
+  accent-color:#ffb526;
+}
+#status { color:#ffb526; margin-bottom:12px; }
+#time { float:right; }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+</head>
+
+<body>
+<header>
+<h1>WELD-X</h1>
+<div class="subtitle">
+Robotic Welding Cell — Authored Motion Preview
+</div>
+</header>
+
+<div class="controls">
+<div id="status">Loading workcell...</div>
+
+<input id="timeline" type="range"
+min="0" max="114" step="0.01" value="0">
+
+<button id="play">Play</button>
+<button id="restart">Restart</button>
+
+<select id="speed">
+<option value="0.5">0.5x Speed</option>
+<option value="1" selected>1x Speed</option>
+<option value="2">2x Speed</option>
+<option value="4">4x Speed</option>
+</select>
+
+<button id="fullscreen">Fullscreen</button>
+
+<span id="time">0.0 / 113.9 s</span>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { installKinematics } from "./kinematics.js";
+import { GLTFLoader } from "./vendor/GLTFLoader.js";
+import { OrbitControls } from "./vendor/OrbitControls.js";
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101318);
+
+const camera = new THREE.PerspectiveCamera(
+  45, innerWidth/innerHeight, 0.01, 1000
+);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias:true
+});
+
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(
+  camera,renderer.domElement
+);
+
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(
+  0xffffff,0x505050,2
+));
+
+const light = new THREE.DirectionalLight(
+  0xffffff,3
+);
+
+light.position.set(5,10,7);
+scene.add(light);
+
+let mixer, action;
+let duration=114;
+let playing=false;
+let speed=1;
+let previous=performance.now();
+
+const timeline=document.getElementById("timeline");
+const status=document.getElementById("status");
+const play=document.getElementById("play");
+
+new GLTFLoader().load(
+  "./workcell.glb",
+
+  gltf => {
+    const model=gltf.scene;
+
+    const cell=model.getObjectByName(
+      "WELDX_WORKCELL_ROOT"
+    );
+
+    if(cell){
+      let root=cell;
+      while(root.parent && root.parent!==model){
+        root=root.parent;
+      }
+
+      for(const child of [...model.children]){
+        if(child!==root) model.remove(child);
+      }
+    }
+
+    const duplicate=model.getObjectByName(
+      "WELDX_WORKCELL_ROOT.001"
+    );
+
+    if(duplicate) duplicate.removeFromParent();
+
+    scene.add(model);
+    model.updateMatrixWorld(true);
+
+    const box=new THREE.Box3().setFromObject(model);
+    const center=box.getCenter(new THREE.Vector3());
+    const size=box.getSize(new THREE.Vector3());
+    const radius=Math.max(size.x,size.y,size.z,0.1);
+
+    camera.position.copy(center).add(
+      new THREE.Vector3(
+        radius*1.4,
+        radius*0.9,
+        radius*1.4
+      )
+    );
+
+    controls.target.copy(center);
+    controls.update();
+
+    mixer=new THREE.AnimationMixer(model);
+
+    const clip=gltf.animations[0];
+
+    if(!clip){
+      status.textContent="No animation found";
+      return;
+    }
+
+    duration=clip.duration;
+    timeline.max=duration;
+
+    action=mixer.clipAction(clip);
+    action.setLoop(THREE.LoopOnce,1);
+    action.clampWhenFinished=true;
+
+        installKinematics(
+            model,
+            mixer,
+            action,
+            value => {
+                playing = value;
+                play.textContent = value ? "Pause" : "Play";
+            }
+        ).catch(error => {
+            console.error("Kinematics:", error);
+            status.textContent =
+                "KINEMATICS ERROR: " + error.message;
+        });
+
+        
+    action.play();
+    mixer.setTime(0);
+
+    status.textContent=
+      "WORKCELL LOADED | AUTHORED MOTION READY";
+
+    mixer.addEventListener("finished",()=>{
+      playing=false;
+      play.textContent="Play";
+    });
+  },
+
+  undefined,
+
+  error=>{
+    status.textContent="Loading failed — see console";
+    console.error(error);
+  }
+);
+
+play.onclick=()=>{
+  if(!action)return;
+
+  if(action.time>=duration-0.01){
+    action.reset().play();
+  }
+
+  playing=!playing;
+  play.textContent=playing?"Pause":"Play";
+};
+
+document.getElementById("restart").onclick=()=>{
+  if(!action)return;
+  action.reset().play();
+  mixer.setTime(0);
+  playing=true;
+  play.textContent="Pause";
+};
+
+timeline.oninput=()=>{
+  if(!action)return;
+  playing=false;
+  play.textContent="Play";
+  action.reset().play();
+  mixer.setTime(Number(timeline.value));
+};
+
+document.getElementById("speed").onchange=e=>{
+  speed=Number(e.target.value);
+};
+
+document.getElementById("fullscreen").onclick=()=>{
+  if(!document.fullscreenElement){
+    document.documentElement.requestFullscreen();
+  }else{
+    document.exitFullscreen();
+  }
+};
+
+window.addEventListener("resize",()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+function render(now){
+  requestAnimationFrame(render);
+
+  const dt=Math.min((now-previous)/1000,0.1);
+  previous=now;
+
+  if(mixer && playing){
+    mixer.update(dt*speed);
+  }
+
+  if(action){
+    timeline.value=action.time;
+    document.getElementById("time").textContent=
+      action.time.toFixed(1)+" / "+
+      duration.toFixed(1)+" s";
+  }
+
+  controls.update();
+  renderer.render(scene,camera);
+}
+
+requestAnimationFrame(render);
+</script>
+
+<div id="ros-panel" style="
+position:absolute;
+right:25px;
+top:120px;
+width:245px;
+background:#171b22ee;
+border:1px solid #424952;
+padding:20px;
+border-radius:10px;
+z-index:20;
+font-family:Arial,sans-serif;
+">
+<h3 style="color:#ffb526;margin-top:0">
+ROS 2 TELEMETRY
+</h3>
+
+<div style="font-size:12px;color:#aaa">
+Reference robot — not synchronized to authored animation
+</div>
+
+<p id="ros-status">Connecting...</p>
+<div id="joint-values"></div>
+
+<hr style="border-color:#424952">
+
+<h4>TOOL CENTRE POINT</h4>
+<div id="tcp-values">Unavailable</div>
+
+<p style="font-size:12px;color:#aaa">
+Frame: base_link | SI units
+</p>
+</div>
+
+<script>
+async function updateRosPanel(){
+    const status=document.getElementById("ros-status");
+    const joints=document.getElementById("joint-values");
+    const tcp=document.getElementById("tcp-values");
+
+    try {
+        const response=await fetch(
+            "http://127.0.0.1:8768/telemetry",
+            {cache:"no-store"}
+        );
+
+        if(!response.ok) throw new Error("HTTP error");
+
+        const data=await response.json();
+
+        status.textContent=data.live?
+            "LIVE JOINT FEEDBACK":
+            "NO FRESH FEEDBACK";
+
+        status.style.color=data.live?
+            "#54d69c":"#ff6666";
+
+        joints.replaceChildren();
+
+        for(let i=1;i<=6;i++){
+            const row=document.createElement("p");
+            const value=data.joints["joint_"+i];
+
+            row.textContent="J"+i+" : "+
+                (Number.isFinite(value)?
+                    value.toFixed(2)+"°":"—");
+
+            joints.appendChild(row);
+        }
+
+        tcp.textContent=data.tcp?
+            "X: "+data.tcp.x+
+            " | Y: "+data.tcp.y+
+            " | Z: "+data.tcp.z+" m":
+            "Unavailable";
+
+    } catch(e){
+        status.textContent="DISCONNECTED";
+        status.style.color="#ff6666";
+        joints.textContent="No live data";
+        tcp.textContent="Unavailable";
+    }
+}
+
+setInterval(updateRosPanel,500);
+updateRosPanel();
+</script>
+</body>
+</html>
