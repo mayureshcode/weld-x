@@ -27,20 +27,26 @@ button.primary{background:#d89924;color:#12161b;font-weight:700;border-color:#ff
 <section><h2>01 / Workcell</h2><div class="row"><button id="auto">Authored demo</button><button id="commission" class="primary">New program</button></div>
 <div id="authored"><div class="row"><button id="play">Play animation</button><button id="restart">Restart</button><select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div><input id="timeline" type="range" min="0" max="1" step=".01" value="0"><small id="time"></small></div></section>
 <div id="engineering" hidden>
-<section><h2>02 / Define welding path</h2><button id="tip" class="wide">Select torch tip in 3D</button><small id="tipnote">Select the actual torch tip after entering New program.</small><button id="mount" class="wide">Attach detached torch (if needed)</button><small id="mountnote">Checking authored attachment relationships…</small>
+<section><h2>02 / Position workpiece</h2>
+<small>Index the rotating table using its original motion data. The robot stays stationary while you select a table pose.</small>
+<input id="tablepose" aria-label="Positioner pose along authored motion" type="range" min="0" max="1" step=".1" value="0" style="width:100%;accent-color:#ffb526">
+<div id="tabletime" class="muted">Positioner not loaded</div>
+<div class="row"><button id="tablehome">Reference</button><button id="tableprev">− 5 s</button><button id="tablenext">+ 5 s</button></div>
+<small id="tablenote">Authored positioner poses; not independent motor angles.</small></section>
+<section><h2>03 / Define welding path</h2><button id="tip" class="wide">Select torch tip in 3D</button><small id="tipnote">Select the actual torch tip after entering New program.</small><button id="mount" class="wide">Attach detached torch (if needed)</button><small id="mountnote">Checking authored attachment relationships…</small>
 <button id="marker" class="wide">Use wrist marker (demo only)</button>
 <div class="row"><button id="pick">Pick start / end</button><button id="clear">Clear path</button></div>
-<small>Click two points on the static cell. Verify that they are on your intended workpiece. Orbit between clicks if needed.</small>
+<small>Pick both points on the same moving workpiece assembly or fixed surface. Points are stored in that assembly’s local frame, so they follow the table. Changing the table pose requires a new validation.</small><div id="seamframe" class="muted"></div>
 <p><label><input id="orientation" type="checkbox"> Hold selected link orientation</label><br><small>Position-only by default; link orientation is not a calibrated torch axis.</small></p>
 <div class="row"><button id="example">Reachable example</button><button id="challenge">Find recovery example</button></div>
 <small>Examples are algorithmically generated test lines, not CAD-certified weld seams.</small>
 <button id="generate" class="wide primary">Generate program</button></section>
-<section><h2>03 / Result</h2><div id="status">Define a path to begin.</div><div id="metrics"></div>
+<section><h2>04 / Result</h2><div id="status">Define a path to begin.</div><div id="metrics"></div>
 <button id="search" class="wide" disabled>Find recommended position</button><div id="recommendation"></div>
 <button id="approve" class="wide primary" disabled>Approve &amp; revalidate</button>
 <div class="row"><button id="run" disabled>Run program</button><button id="stop" disabled>Stop</button></div>
 <button id="resetbase" class="wide">Reset installation position</button></section>
-<section><h2>04 / Calculated robot state</h2><div id="joints">—</div><div id="tcp">—</div><small>Calculated from the same robot model used for motion. World frame: Three.js Y-up.</small></section>
+<section><h2>05 / Calculated robot state</h2><div id="joints">—</div><div id="tcp">—</div><small>Calculated from the same robot model used for motion. World frame: Three.js Y-up.</small></section>
 </div></aside></main>
 <footer>Authored motion is prerecorded. Generated programs validate sampled seam poses and interpolation only. No collision, physics, approach/retreat, process-quality, ROS execution or industrial safety claim.</footer>
 <script type="module">
@@ -57,6 +63,7 @@ scene.add(new T.HemisphereLight(0xffffff,0x556677,2.1));const light=new T.Direct
 new ResizeObserver(()=>{const w=$("view").clientWidth,h=$("view").clientHeight;if(w&&h){renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}}).observe($("view"));
 let model,root,links,ref,rel,axes,pivots,lo,hi,mid,parentWorld,rootPos,rootRot,rootScale,mixer,action,duration;
 let mode="auto",playing=false,busy=false,selection=null,tip=null,tipLink=5,tipName="",points=[],goalRot=null,plan=null,recommend=null,jobSeed=null,base=[0,0,0],q=Array(6).fill(0),run=null,previous=performance.now();
+let positionerRoot=null,tableBindings=[],tableOwners=new Map(),tableTime=0,pointAnchors=[],localGoalRot=null;
 let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
 const wait=()=>new Promise(r=>setTimeout(r,0));
 function message(s,color="#e8edf3"){$("status").textContent=s;$("status").style.color=color;}
@@ -65,6 +72,7 @@ function clearRec(){recommend=null;clearGroup(marks);$("recommendation").textCon
 function sync(){const ready=!!root,eng=mode==="engineering";for(const id of ["auto","commission","play","restart","speed","timeline"])$(id).disabled=!ready||busy||run!==null;
 for(const id of ["tip","marker","mount","pick","clear","orientation","example","challenge","generate","resetbase"])$(id).disabled=!ready||!eng||busy||run!==null;
 for(const id of ["pick","example","challenge","generate"])$(id).disabled||=!tip;
+for(const id of ["tablepose","tablehome","tableprev","tablenext"])$(id).disabled=!ready||!eng||busy||!!run||!tableBindings.length;
 $("generate").disabled||=points.length!==2;$("search").disabled=busy||!!run||!eng||!plan||plan.ok||points.length!==2;
 $("approve").disabled=busy||!!run||!recommend;$("run").disabled=busy||!!run||!eng||!plan?.ok;
 $("stop").disabled=!run;$("engineering").hidden=!eng;$("authored").hidden=eng;
@@ -118,17 +126,79 @@ return {ok:solved===job.count,solved,count:job.count,samples,error,angle,maxStep
 function currentJob(){return points.length===2?makePath(points[0],points[1],$("orientation").checked?goalRot:null,jobSeed):null;}
 function draw(color=0x47a9ff){clearGroup(overlay);for(const p of points){const mesh=new T.Mesh(new T.SphereGeometry(.012,12,12),new T.MeshBasicMaterial({color,depthTest:false}));mesh.position.copy(p);mesh.renderOrder=3;overlay.add(mesh);}
 if(points.length===2){const line=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color,depthTest:false}));line.renderOrder=4;overlay.add(line);}}
+function updateAnchoredPoints(){
+if(pointAnchors.length!==points.length||!pointAnchors.length)return;
+model.updateWorldMatrix(true,true);
+points=pointAnchors.map(a=>a.local.clone().applyMatrix4(a.object.matrixWorld));
+if(localGoalRot&&pointAnchors[0])goalRot=pointAnchors[0].object.getWorldQuaternion(new T.Quaternion()).multiply(localGoalRot.clone()).normalize();
+}
+function clearAnchors(){pointAnchors=[];localGoalRot=null;$("seamframe").textContent="";}
+function describeAnchor(){const a=pointAnchors[0];$("seamframe").textContent=a?"Seam frame: "+a.object.name+(a.moving?" · positioner-linked":" · fixed surface"):"Test line: world coordinates";}
+function surfaceAnchor(hit){
+let candidate=null;
+for(let p=hit.object;p;p=p.parent){if(tableOwners.has(p)){candidate=p;break;}}
+if(!candidate&&positionerRoot&&isUnder(hit.object,positionerRoot))candidate=hit.object;
+const object=candidate||hit.object;
+object.updateWorldMatrix(true,false);
+return {object,local:object.worldToLocal(hit.point.clone()),moving:!!candidate};
+}
 function invalidate(){plan=null;clearRec();$("metrics").textContent="";draw();message(points.length===2?"Path ready. Generate program.":"Define a path to begin.");sync();}
-function setPoints(a,b,seed=null,orientation=null){points=[a.clone(),b.clone()];jobSeed=seed?copy(seed):null;goalRot=orientation||fk(q,base).rot;selection=null;invalidate();}
+function setPoints(a,b,seed=null,orientation=null){clearAnchors();points=[a.clone(),b.clone()];jobSeed=seed?copy(seed):null;goalRot=orientation||fk(q,base).rot;selection=null;describeAnchor();invalidate();}
 function present(result){plan=result;draw(result.ok?0x53e09a:0xff555f);message(result.ok?"KINEMATIC PROGRAM PASSED":"PROGRAM NOT FEASIBLE IN TESTED CONFIGURATION",result.ok?"#53e09a":"#ff777c");$("metrics").textContent=result.reason+"\nValidated prefix: "+result.solved+" / "+result.count+" waypoints\nSeam: "+(result.distance*1000).toFixed(1)+" mm\nNominal seam time: "+(result.distance/SPEED).toFixed(1)+" s\n"+(result.ok?"Max sampled/interpolated error: "+(result.error*1000).toFixed(2)+" mm\nMax joint step: "+(result.maxStep*deg).toFixed(1)+"°":"No execution permitted.");sync();}
 async function task(fn){if(busy||run)return;busy=true;sync();try{await wait();await fn();}catch(e){message(e.message,"#ff777c");console.error(e);}finally{busy=false;sync();}}
-function enter(){playing=false;action.reset().play();mixer.setTime(0);mode="engineering";base=[0,0,0];q=zero();points=[];selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";}
-function authored(){for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}run=null;playing=false;mode="auto";selection=null;clearGroup(overlay);clearRec();plan=null;base=[0,0,0];baseMatrix(base).decompose(root.position,root.quaternion,root.scale);action.reset().play();mixer.setTime(0);$("play").textContent="Play animation";$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";sync();}
-function selectedTip(hit,index){tipLink=index;tip=links[index].worldToLocal(hit.clone());tipName="User-selected TCP on assembly "+(index+1);$("tipnote").textContent=tipName;points=[];selection=null;invalidate();showState();$("badge").textContent="TCP selected · select seam start and end";}
+function enter(){playing=false;action.reset().play();mixer.setTime(0);mode="engineering";applyTablePose(0);base=[0,0,0];q=zero();points=[];clearAnchors();selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";}
+function authored(){applyTablePose(0);clearAnchors();for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}run=null;playing=false;mode="auto";selection=null;clearGroup(overlay);clearRec();plan=null;base=[0,0,0];baseMatrix(base).decompose(root.position,root.quaternion,root.scale);action.reset().play();mixer.setTime(0);$("play").textContent="Play animation";$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";sync();}
+function selectedTip(hit,index){tipLink=index;tip=links[index].worldToLocal(hit.clone());tipName="User-selected TCP on assembly "+(index+1);$("tipnote").textContent=tipName;points=[];clearAnchors();selection=null;invalidate();showState();$("badge").textContent="TCP selected · select seam start and end";}
 function isUnder(o,ancestor){for(let p=o;p;p=p.parent)if(p===ancestor)return true;return false;}
 function depth(o){let n=0;for(let p=o.parent;p;p=p.parent)n++;return n;}
 function captureAttachment(object,link,manual=false){object.updateMatrix();return {object,link,manual,original:object.matrix.clone(),relative:links[link].matrixWorld.clone().invert().multiply(object.matrixWorld)};}
 function mountSummary(){const s=attachments.map(a=>a.object.name+" → J"+(a.link+1)+(a.manual?" (manual)":""));$("mountnote").textContent=s.length?"Attached: "+s.join(", "):"No rigid external attachment identified. If the torch is detached, use Attach detached torch at the reference pose.";}
+function setupTable(clip){
+positionerRoot=model.getObjectByName("WELDX_POSITIONER_ROOT");tableBindings=[];tableOwners.clear();
+if(!positionerRoot){$("tablenote").textContent="Positioner root missing";return;}
+const known=["WELDX_FLIPPING_ASSEMBLY","WELDX_SIDE_A_DISC","WELDX_SIDE_A_DRIVE","WELDX_SIDE_B_DISC","WELDX_SIDE_B_DRIVE"];
+const owners=known.map(n=>positionerRoot.getObjectByName(n)).filter(Boolean);
+owners.forEach(o=>tableOwners.set(o,o));
+const external=externalNodes.filter(o=>!attachments.some(a=>a.object===o||isUnder(o,a.object)||isUnder(a.object,o)));
+model.updateWorldMatrix(true,true);
+const ref=external.map(o=>owners.map(p=>p.matrixWorld.clone().invert().multiply(o.matrixWorld)));
+const errors=external.map(()=>owners.map(()=>({p:0,r:0})));
+for(let k=1;k<=40;k++){
+action.reset().play();mixer.setTime(duration*k/41);model.updateWorldMatrix(true,true);
+external.forEach((o,i)=>owners.forEach((p,j)=>{
+const current=p.matrixWorld.clone().invert().multiply(o.matrixWorld),before=ref[i][j],x=V(),y=V(),a=new T.Quaternion(),b=new T.Quaternion(),s=V(),t=V();
+current.decompose(x,a,s);before.decompose(y,b,t);
+errors[i][j].p=Math.max(errors[i][j].p,x.distanceTo(y));errors[i][j].r=Math.max(errors[i][j].r,a.angleTo(b));
+}));
+}
+action.reset().play();mixer.setTime(0);model.updateWorldMatrix(true,true);
+external.forEach((o,i)=>{const ranked=errors[i].map((e,j)=>({...e,j})).sort((a,b)=>a.p+.01*a.r-b.p-.01*b.r);const best=ranked[0];if(best&&best.p<=.005&&best.r<=.5*rad)tableOwners.set(o,owners[best.j]);});
+for(const track of clip.tracks){
+const parsed=T.PropertyBinding.parseTrackName(track.name),object=T.PropertyBinding.findNode(model,parsed.nodeName),prop=parsed.propertyName;
+if(!object||!["position","quaternion","scale"].includes(prop))continue;
+if(!isUnder(object,positionerRoot)&&![...tableOwners.keys()].some(o=>isUnder(object,o)))continue;
+if(isUnder(object,root)||attachments.some(a=>isUnder(object,a.object)))continue;
+tableBindings.push({object,prop,interpolant:track.createInterpolant()});
+}
+$("tablepose").max=duration;$("tablenote").textContent=tableBindings.length?
+tableBindings.length+" authored channels; "+(tableOwners.size-owners.length)+" external rigid workpiece/fixture groups detected. Index-and-weld only; verify actual geometry.":"No usable positioner animation channels found.";
+window.weldxPositionerReport={channels:tableBindings.map(b=>b.object.name+"."+b.prop),external:[...tableOwners.entries()].filter(([o])=>!isUnder(o,positionerRoot)).map(([o,p])=>({node:o.name,owner:p.name}))};
+console.log("WELD-X positioner mapping",window.weldxPositionerReport);
+applyTablePose(0);
+}
+function applyTablePose(value){
+tableTime=Math.max(0,Math.min(duration||0,Number(value)||0));
+for(const b of tableBindings){b.object[b.prop].fromArray(b.interpolant.evaluate(tableTime));b.object.updateMatrix();}
+model?.updateWorldMatrix(true,true);
+$("tablepose").value=tableTime;$("tabletime").textContent=tableTime.toFixed(1)+" / "+(duration||0).toFixed(1)+" s · authored positioner pose";
+}
+function indexTable(value){
+if(mode!=="engineering"||busy||run||!tableBindings.length)return;
+applyTablePose(value);
+if(points.length&&pointAnchors.length!==points.length){points=[];clearAnchors();jobSeed=null;selection=null;}
+else updateAnchoredPoints();
+invalidate();$("badge").textContent="Positioner indexed · "+tableTime.toFixed(1)+" s · regenerate before running";
+}
 function analyzeAttachments(clip){
 const positioner=model.getObjectByName("WELDX_POSITIONER_ROOT"),names=new Set(clip.tracks.map(t=>t.name.split(".")[0]));
 externalNodes=[];model.traverse(o=>{if((names.has(o.name)||["_13","_14","_16","_18","_19"].includes(o.name))&&!isUnder(o,root)&&(!positioner||!isUnder(o,positioner))&&!isUnder(root,o)){let mesh=false;o.traverse(x=>{if(x.isMesh)mesh=true;});if(mesh)externalNodes.push(o);}});
@@ -150,7 +220,7 @@ function manualMount(hit){
 const candidates=externalNodes.filter(o=>isUnder(hit.object,o)).sort((a,b)=>depth(b)-depth(a));
 if(!candidates.length){$("badge").textContent="Click a detached animated torch component, not the workpiece or robot";return;}
 const o=candidates[0];if(attachments.some(a=>a.object===o)){selection=null;$("badge").textContent="Component already attached. Select the torch tip.";return;}
-attachments.push(captureAttachment(o,5,true));attachments.sort((a,b)=>depth(a.object)-depth(b.object));tip=null;points=[];selection=null;invalidate();showState();mountSummary();$("tipnote").textContent="Reselect the actual torch tip after attaching."; $("badge").textContent="Manual wrist attachment added at authored reference pose · inspect alignment";
+attachments.push(captureAttachment(o,5,true));attachments.sort((a,b)=>depth(a.object)-depth(b.object));tip=null;points=[];clearAnchors();selection=null;invalidate();showState();mountSummary();$("tipnote").textContent="Reselect the actual torch tip after attaching."; $("badge").textContent="Manual wrist attachment added at authored reference pose · inspect alignment";
 }
 const ray=new T.Raycaster();let down=null;
 renderer.domElement.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY];});
@@ -158,8 +228,14 @@ renderer.domElement.addEventListener("pointerup",e=>{if(!selection||!down||Math.
 if(selection==="mount"){const h=hits.find(h=>h.object.isMesh);if(h)manualMount(h);return;}
 if(selection==="tip"){const h=hits.find(h=>h.object.isMesh);if(!h)return;let index=links.findIndex(l=>isUnder(h.object,l));const attached=attachments.filter(a=>isUnder(h.object,a.object)).sort((a,b)=>depth(b.object)-depth(a.object))[0];if(attached)index=attached.link;if(index<0){$("badge").textContent="Torch not mapped. Use Attach detached torch, then select its tip.";return;}selectedTip(h.point,index);}
 else{const h=hits.find(h=>h.object.isMesh);if(!h||isUnder(h.object,root)||attachments.some(a=>isUnder(h.object,a.object))){$("badge").textContent="Select a visible workpiece surface, not the robot";return;}
-if(selection==="start"){points=[h.point.clone()];goalRot=fk(q,base).rot;jobSeed=null;selection="end";invalidate();$("badge").textContent="Click seam END";}
-else{setPoints(points[0],h.point,null,goalRot);$("badge").textContent="Seam selected · Generate program";}
+if(selection==="start"){
+const a=surfaceAnchor(h);pointAnchors=[a];points=[h.point.clone()];goalRot=fk(q,base).rot;
+localGoalRot=a.object.getWorldQuaternion(new T.Quaternion()).invert().multiply(goalRot.clone());jobSeed=null;selection="end";describeAnchor();invalidate();$("badge").textContent="Click seam END on the same assembly";
+}else{
+const a=surfaceAnchor(h);
+if(!pointAnchors[0]||a.object!==pointAnchors[0].object){$("badge").textContent="Choose the endpoint on the same surface/assembly as the start";return;}
+pointAnchors.push(a);points.push(h.point.clone());selection=null;updateAnchoredPoints();describeAnchor();invalidate();$("badge").textContent="Seam selected · Generate program";
+}
 }});
 function offsets(){const a=[];for(const x of [-.2,-.1,0,.1,.2])for(const y of [-.2,-.1,0,.1,.2])for(const yaw of [0,-.3,.3])if(x||y||yaw)a.push([x,y,yaw]);return a.sort((a,b)=>Math.hypot(a[0],a[1])+.25*Math.abs(a[2])-Math.hypot(b[0],b[1])-.25*Math.abs(b[2]));}
 function shifted(b,d){return b.map((x,i)=>x+d[i]);}
@@ -173,15 +249,16 @@ $("play").onclick=()=>{if(action.time>=duration-.01)action.reset().play();playin
 $("restart").onclick=()=>{action.reset().play();mixer.setTime(0);playing=true;$("play").textContent="Pause animation";};
 $("timeline").oninput=()=>{playing=false;action.reset().play();mixer.setTime(Number($("timeline").value));$("play").textContent="Play animation";};
 $("tip").onclick=()=>{selection="tip";$("badge").textContent="Click the torch tip on the robot";};
-$("mount").onclick=()=>{q=zero();base=[0,0,0];showState();tip=null;points=[];invalidate();selection="mount";$("badge").textContent="Reference pose: click the detached torch component to mount it on J6";};
+$("mount").onclick=()=>{q=zero();base=[0,0,0];showState();tip=null;points=[];clearAnchors();invalidate();selection="mount";$("badge").textContent="Reference pose: click the detached torch component to mount it on J6";};
 $("marker").onclick=()=>{root.updateWorldMatrix(true,true);const box=new T.Box3().setFromObject(links[5]);selectedTip(box.getCenter(V()),5);tipName="Wrist bounding-box centre — illustrative marker, NOT calibrated torch TCP";$("tipnote").textContent=tipName;};
-$("pick").onclick=()=>{selection="start";points=[];invalidate();$("badge").textContent="Click seam START on workpiece";};
-$("clear").onclick=()=>{points=[];selection=null;jobSeed=null;invalidate();};
+$("tablepose").oninput=e=>indexTable(e.target.value);$("tablehome").onclick=()=>indexTable(0);$("tableprev").onclick=()=>indexTable(tableTime-5);$("tablenext").onclick=()=>indexTable(tableTime+5);
+$("pick").onclick=()=>{selection="start";points=[];clearAnchors();invalidate();$("badge").textContent="Click seam START on workpiece";};
+$("clear").onclick=()=>{points=[];clearAnchors();selection=null;jobSeed=null;invalidate();};
 $("orientation").onchange=()=>{if(tip&&points.length===2&&!goalRot)goalRot=fk(q,base).rot;invalidate();};
 $("generate").onclick=()=>task(async()=>{selection=null;const job=currentJob();if(!job)throw Error("Choose two distinct points, with a seam under 2.14 m.");clearRec();message("Calculating welding program…");await wait();present(testPath(job,base));});
 $("example").onclick=()=>task(async()=>{const job=exampleLine(mid,base);if(!job)throw Error("Could not construct an example for this TCP.");setPoints(job.a,job.b,job.seed,job.orientation||fk(mid,base).rot);message("Computed test line ready. Click Generate program.");});
 $("challenge").onclick=()=>task(async()=>{
-selection=null;clearRec();plan=null;points=[];draw();$("metrics").textContent="";message("Finding a genuine recovery test case…");await wait();
+selection=null;clearRec();plan=null;points=[];clearAnchors();draw();$("metrics").textContent="";message("Finding a genuine recovery test case…");await wait();
 const shifts=[[.2,0,0],[-.2,0,0],[0,.2,0],[0,-.2,0],[.2,.2,0],[-.2,.2,0],[.2,-.2,0],[-.2,-.2,0]];
 let candidates=[mid];for(let k=0;k<96;k++)candidates.push(lo.map((v,i)=>v+(hi[i]-v)*((Math.sin((k+1)*12.9898+(i+1)*78.233)*43758.5453)%1+1)%1));
 let trials=0;
@@ -206,6 +283,7 @@ mixer=new T.AnimationMixer(model);if(!gltf.animations[0])throw Error("Authored a
 rootPos=root.position.clone();rootRot=root.quaternion.clone();rootScale=root.scale.clone();parentWorld=root.parent.matrixWorld.clone();ref=links.map(l=>{l.updateMatrix();return l.matrix.clone();});rel=ref.map((m,i)=>i?ref[i-1].clone().invert().multiply(m):m.clone());
 axes=analysis.map(a=>V(...a.axis_candidate).normalize());pivots=analysis.map(a=>V(...a.pivot_candidate_m));lo=analysis.map(a=>Math.min(0,a.minimum_angle_deg)*rad);hi=analysis.map(a=>Math.max(0,a.maximum_angle_deg)*rad);mid=lo.map((x,i)=>(x+hi[i])/2);
 analyzeAttachments(gltf.animations[0]);
+setupTable(gltf.animations[0]);
 const box=new T.Box3().setFromObject(model),center=box.getCenter(V()),size=box.getSize(V()),r=Math.max(size.x,size.y,size.z,.1);camera.position.copy(center).add(V(r*1.15,r*.85,r*1.15));controls.target.copy(center);controls.update();$("timeline").max=duration;mixer.addEventListener("finished",()=>{playing=false;$("play").textContent="Play animation";});$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";sync();
 }catch(e){root=null;$("badge").textContent="Startup failed: "+e.message;console.error(e);sync();}
 </script></body></html>
