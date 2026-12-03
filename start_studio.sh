@@ -8,6 +8,7 @@ cd "$ROOT"
 mkdir -p .runtime/animation_studio
 
 cp studio/index.html .runtime/animation_studio/
+cp studio/commissioning.html .runtime/animation_studio/
 cp studio/kinematics.js .runtime/animation_studio/
 cp studio/telemetry.py .runtime/animation_studio/
 cp studio/robot_analysis.json .runtime/animation_studio/
@@ -20,7 +21,8 @@ ln -sfn "$ROOT/assets_vnext/source/WELD-X_final.glb" \
 
 echo "======================================"
 echo "WELD-X Interactive Kinematics Studio"
-echo "http://127.0.0.1:8767"
+echo "Animation: http://127.0.0.1:8767"
+echo "Commissioning: http://127.0.0.1:8767/commissioning.html"
 echo "======================================"
 
 exec python3 -m http.server 8767 \
