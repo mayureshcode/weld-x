@@ -74,7 +74,7 @@ footer{display:flex;gap:16px;align-items:center;font-size:11px}
 <button id="marker" class="wide">Use wrist marker (demo only)</button>
 <button id="axiscal" class="wide">Calibrate torch axis (tip → rear)</button><small id="axisnote">Select tip first, then a point on the straight nozzle axis behind the tip.</small></section><section data-workspace="program"><h2>Define welding path</h2><button id="workpiece" class="wide">Select workpiece surface in 3D</button><small id="workpiecenote">Select the actual grey part, not the blue fixture or enclosure.</small>
 <div class="row"><button id="pick">Pick start / end</button><button id="clear">Clear path</button></div>
-<small>Pick both points on the same moving workpiece assembly or fixed surface. Points are stored in that assembly’s local frame, so they follow the table. Changing the table pose requires a new validation.</small><div id="seamframe" class="muted"></div>
+<small>Pick both points on the same moving workpiece assembly or fixed surface. Points are stored in that assembly’s local frame, so they follow the table. Changing the table pose requires a new validation.</small><div id="seamframe" class="muted"></div><p id="surface-feedback" class="muted">Select two points on an uninterrupted flat face.</p>
 <p><label for="orientation">Torch orientation</label><br><select id="orientation" class="wide"><option value="axis" selected>Align torch to workpiece</option><option value="hold">Hold current wrist orientation</option><option value="position">Position only (diagnostic)</option></select></p>
 
 <p><label>Travel tilt: <output id="tiltval">0°</output><input id="tilt" type="range" min="-20" max="20" step="1" value="0" style="width:100%"></label><br><label><input id="flipnormal" type="checkbox"> Reverse surface normal</label><br><small>0° means perpendicular to the selected surface. Roll is free. Tilt and surface normal are geometric targets, not qualified welding settings.</small></p>
@@ -112,7 +112,7 @@ let model,root,links,ref,rel,axes,pivots,lo,hi,mid,parentWorld,rootPos,rootRot,r
 let mode="auto",playing=false,busy=false,selection=null,tip=null,tipLink=5,tipName="",points=[],goalRot=null,plan=null,recommend=null,jobSeed=null,base=[0,0,0],q=Array(6).fill(0),run=null,previous=performance.now();
 let positionerRoot=null,tableBindings=[],tableOwners=new Map(),tableTime=0,pointAnchors=[],localGoalRot=null;
 let robotCollisionMeshes=[],collisionGeometryCache=new WeakMap();let workspace="home",playbackPaused=false;let approval=null,needsValidation=false,recoveryWitness=null,appliedApproval=null,initialResult=null,rows=[],robustResult=null,history=[],cancelRequested=false,stage="SETUP",sessionId=Date.now().toString(36);
-let workpieceMesh=null,workpieceHit=null;let torchAxis=null,tipOwner=null;let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
+let workpieceMesh=null,workpieceHit=null,surfaceCache=null,surfaceReport=null;let torchAxis=null,tipOwner=null;let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
 const wait=()=>new Promise(r=>setTimeout(r,0));
 function message(s,color="#e8edf3"){$("status").textContent=s;$("status").style.color=color;$("viewport-status").textContent=s;$("viewport-status").style.color=color;}
 function clearGroup(g){while(g.children.length){const o=g.children[0];g.remove(o);o.traverse(x=>{if(!o.isArrowHelper)x.geometry?.dispose();if(Array.isArray(x.material))x.material.forEach(m=>m.dispose());else x.material?.dispose();});}}
@@ -150,7 +150,7 @@ for(const id of ["example","challenge"])$(id).disabled||=$("orientation").value=
 for(const id of ["tablepose","tablehome","tableprev","tablenext"])$(id).disabled=!ready||!eng||busy||!!run||!tableBindings.length;
 $("axiscal").disabled||=!tip||tipLink!==5||!tipOwner;
 $("tilt").disabled||=$("orientation").value!=="axis";$("flipnormal").disabled||=$("orientation").value!=="axis";
-$("generate").disabled||=points.length!==2||($("orientation").value==="axis"&&(!torchAxis||pointAnchors.length!==2));$("search").disabled=busy||!!run||!eng||!plan||plan.ok||points.length!==2;
+$("generate").disabled||=points.length!==2||!!(surfaceReport&&!surfaceReport.ok)||($("orientation").value==="axis"&&(!torchAxis||pointAnchors.length!==2));$("search").disabled=busy||!!run||!eng||!plan||plan.ok||points.length!==2;
 $("approve").disabled=busy||!!run||!recommend||!!approval;
 $("apply").disabled=busy||!!run||!recommend||!approval||approval.key!==key();
 $("revalidate").disabled=busy||!!run||!eng||!tip||points.length!==2;
@@ -280,13 +280,14 @@ return n.multiplyScalar(Math.cos(tilt)).addScaledVector(tangent,Math.sin(tilt)).
 function currentJob(){
 if(points.length!==2)return null;
 if(!workpieceMesh||pointAnchors.length!==2)throw Error("Select a workpiece and define a surface seam first.");
-if(!onSelectedSurface(points[0],points[1]))throw Error("The straight seam leaves the selected mesh surface. Choose a shorter segment or a flat face.");
+if(!onSelectedSurface(points[0],points[1]))throw Error(surfaceReport.reason);
 const kind=$("orientation").value;
 if(kind==="axis"&&!torchAxis)throw Error("Calibrate the torch axis first: select tip, then rear of the straight nozzle.");
 const orientation=kind==="axis"?{axis:seamDirection()}:kind==="hold"?goalRot:null;
 return makePath(points[0],points[1],orientation,jobSeed);
 }
 function draw(color=0x47a9ff){clearGroup(overlay);for(const p of points){const mesh=new T.Mesh(new T.SphereGeometry(.004,12,12),new T.MeshBasicMaterial({color,depthTest:false}));mesh.position.copy(p);mesh.renderOrder=3;overlay.add(mesh);}
+if(surfaceReport&&!surfaceReport.ok&&surfaceReport.point){const gap=new T.Mesh(new T.SphereGeometry(.007,12,12),new T.MeshBasicMaterial({color:0xff3045,depthTest:false}));gap.position.copy(surfaceReport.point);gap.renderOrder=8;overlay.add(gap);}
 if(points.length===2){const line=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color,depthTest:false}));line.renderOrder=4;overlay.add(line);
 if($("orientation").value==="axis"&&torchAxis&&pointAnchors.length===2){try{const d=seamDirection(),p=points[0].clone().lerp(points[1],.5);const arrow=new T.ArrowHelper(d,p,.10,0xffbf47,.025,.014);overlay.add(arrow);}catch(e){/* Generate reports invalid geometry. */}}
 }}
@@ -296,36 +297,45 @@ model.updateWorldMatrix(true,true);
 points=pointAnchors.map(a=>a.local.clone().applyMatrix4(a.object.matrixWorld));
 if(localGoalRot&&pointAnchors[0])goalRot=pointAnchors[0].object.getWorldQuaternion(new T.Quaternion()).multiply(localGoalRot.clone()).normalize();
 }
-function clearAnchors(){pointAnchors=[];localGoalRot=null;$("seamframe").textContent="";}
-function clearWorkpiece(){workpieceMesh=null;workpieceHit=null;$("workpiecenote").textContent="Select the actual grey part, not the blue fixture or enclosure.";}
+function clearAnchors(){pointAnchors=[];localGoalRot=null;surfaceReport=null;$("seamframe").textContent="";$("surface-feedback").textContent="Select two points on an uninterrupted flat face.";}
+function clearWorkpiece(){workpieceMesh=null;workpieceHit=null;surfaceCache=null;surfaceReport=null;$("workpiecenote").textContent="Select the actual grey part, not the blue fixture or enclosure.";}
 function triangleAt(mesh,i){
 const g=mesh.geometry,p=g?.attributes?.position,index=g?.index;if(!p)return null;
 const j=3*i;if(j+2>=(index?index.count:p.count))return null;
 const vs=[0,1,2].map(k=>V().fromBufferAttribute(p,index?index.getX(j+k):j+k).applyMatrix4(mesh.matrixWorld));
 return new T.Triangle(...vs);
 }
-function onSelectedSurface(a,b){
-if(!workpieceMesh)return false;
-workpieceMesh.updateWorldMatrix(true,false);
-const count=Math.max(3,Math.ceil(a.distanceTo(b)/.004)+1);
-if(count>550)return false;
-const n0=pointAnchors[0]?.normal,owner=pointAnchors[0]?.object;
-if(!n0||!owner)return false;
-const n=n0.clone().applyMatrix3(new T.Matrix3().getNormalMatrix(owner.matrixWorld)).normalize();
-const probe=new T.Raycaster(),maxDistance=.002;
+// Closest-point distance to the real triangles, independent of face winding
+// and material raycast side. Distances are measured in world metres.
+function surfaceTriangles(mesh){
+mesh.updateWorldMatrix(true,false);
+if(surfaceCache?.mesh===mesh&&surfaceCache.matrix.equals(mesh.matrixWorld))return surfaceCache.triangles;
+const g=mesh.geometry,p=g?.attributes?.position,items=[];
+if(p){const total=Math.floor((g.index?g.index.count:p.count)/3);
+for(let i=0;i<total;i++){const tri=triangleAt(mesh,i);if(!tri||tri.getArea()<1e-14)continue;items.push({tri,box:new T.Box3().setFromPoints([tri.a,tri.b,tri.c])});}}
+surfaceCache={mesh,matrix:mesh.matrixWorld.clone(),triangles:items};return items;
+}
+function inspectSurface(a,b){
+const length=a.distanceTo(b),tolerance=.0015,spacing=.002;
+if(!workpieceMesh||!Number.isFinite(length)||length<.002||length>2.14)return {ok:false,length,reason:"Choose a seam between 2 mm and 2140 mm."};
+const box=new T.Box3().setFromPoints([a,b]).expandByScalar(tolerance);
+const near=surfaceTriangles(workpieceMesh).filter(t=>t.box.intersectsBox(box));
+const count=Math.ceil(length/spacing)+1,closest=V(),p=V();let worst=0;
 for(let i=0;i<count;i++){
-const p=a.clone().lerp(b,i/(count-1));let found=false;
-for(const sign of [1,-1]){
-const d=n.clone().multiplyScalar(sign);
-probe.set(p.clone().addScaledVector(d,maxDistance),d.clone().negate());probe.near=0;probe.far=2*maxDistance;
-if(probe.intersectObject(workpieceMesh,false).some(h=>h.point.distanceTo(p)<=.0015)){found=true;break;}
+p.copy(a).lerp(b,i/(count-1));let distance=Infinity;
+for(const t of near){if(t.box.distanceToPoint(p)>Math.min(distance,tolerance))continue;const d=t.tri.closestPointToPoint(p,closest).distanceTo(p);distance=Math.min(distance,d);}
+if(distance>tolerance)return {ok:false,length,count,index:i+1,point:p.clone(),along_mm:length*i/(count-1)*1000,reason:"Surface gap or edge at "+(length*i/(count-1)*1000).toFixed(1)+" mm from start. Pick a shorter continuous flat face."};
+worst=Math.max(worst,distance);
 }
-if(!found)return false;
+return {ok:true,length,count,worst,reason:"Sampled surface check passed."};
 }
-return true;
+function onSelectedSurface(a,b){surfaceReport=inspectSurface(a,b);return surfaceReport.ok;}
+function showSurfaceFeedback(){
+const el=$("surface-feedback");if(points.length!==2){surfaceReport=null;el.textContent="Select two points on an uninterrupted flat face.";el.style.color="#aeb7c4";return;}
+surfaceReport=inspectSurface(points[0],points[1]);el.textContent=(surfaceReport.length*1000).toFixed(1)+" mm seam · "+(surfaceReport.ok?"Surface passed ("+surfaceReport.count+" samples) · Ready to validate robot":surfaceReport.reason);el.style.color=surfaceReport.ok?"#53e09a":"#ff777c";
 }
 function chooseWorkpiece(hit){
-workpieceMesh=hit.object;workpieceHit=workpieceMesh.worldToLocal(hit.point.clone());points=[];clearAnchors();selection=null;jobSeed=null;
+workpieceMesh=hit.object;surfaceCache=null;workpieceHit=workpieceMesh.worldToLocal(hit.point.clone());points=[];clearAnchors();selection=null;jobSeed=null;
 $("workpiecenote").textContent="Selected: "+(workpieceMesh.name||"mesh")+" · confirm this is the actual weld part";
 invalidate();$("badge").textContent="Workpiece selected · pick a seam or find a surface example";
 }
@@ -387,10 +397,10 @@ const worldNormal=hit.face?.normal.clone().applyMatrix3(new T.Matrix3().getNorma
 const normal=worldNormal?worldNormal.applyMatrix3(new T.Matrix3().getNormalMatrix(object.matrixWorld.clone().invert())).normalize():null;
 return {object,local:object.worldToLocal(hit.point.clone()),normal,moving:!!candidate};
 }
-function invalidate(){plan=null;needsValidation=false;clearRec();resetEvidence();setStage("SETUP");$("metrics").textContent="";draw();message(points.length===2?"Path ready. Generate program.":"Define a path to begin.");sync();}
+function invalidate(){plan=null;needsValidation=false;clearRec();resetEvidence();setStage("SETUP");$("metrics").textContent="";showSurfaceFeedback();draw(surfaceReport&&!surfaceReport.ok?0xff555f:0x47a9ff);if(surfaceReport&&!surfaceReport.ok){setStage("PATH · INVALID SURFACE");message(surfaceReport.reason,"#ff777c");}else message(points.length===2?"Path ready. Generate program.":"Define a path to begin.");sync();}
 function setPoints(a,b,seed=null,orientation=null){clearAnchors();points=[a.clone(),b.clone()];jobSeed=seed?copy(seed):null;goalRot=orientation||fk(q,base).rot;selection=null;describeAnchor();invalidate();}
-function present(result){plan=result;plan.key=key();needsValidation=false;robustResult=null;if(!initialResult)initialResult=result;setStage(result.ok?"VALIDATED · KINEMATIC":"DETECT · FAILED");event("validation",{result:compact(result)});draw(result.ok?0x53e09a:0xff555f);message(result.ok?"KINEMATIC PROGRAM PASSED":"PROGRAM NOT FEASIBLE IN TESTED CONFIGURATION",result.ok?"#53e09a":"#ff777c");$("metrics").textContent=result.reason+"\nValidated prefix: "+result.solved+" / "+result.count+" waypoints\nSeam: "+(result.distance*1000).toFixed(1)+" mm\nNominal seam time: "+(result.distance/SPEED).toFixed(1)+" s\n"+(result.ok?"Max sampled/interpolated error: "+(result.error*1000).toFixed(2)+" mm\nMax joint step: "+(result.maxStep*deg).toFixed(1)+"°\nOrientation: "+($("orientation").value==="position"?"not constrained":(result.angle*deg).toFixed(2)+"° max sampled error"):"No execution permitted.");sync();}
-async function task(fn){if(busy||run)return;busy=true;cancelRequested=false;sync();try{await wait();checkCancel();await fn();}catch(e){message(e.message,"#ff777c");event(cancelRequested?"analysis_cancelled":"analysis_error",{message:e.message});console.error(e);}finally{busy=false;cancelRequested=false;sync();}}
+function present(result){showSurfaceFeedback();plan=result;plan.key=key();needsValidation=false;robustResult=null;if(!initialResult)initialResult=result;setStage(result.ok?"VALIDATED · KINEMATIC":"DETECT · FAILED");event("validation",{result:compact(result)});draw(result.ok?0x53e09a:0xff555f);message(result.ok?"KINEMATIC PROGRAM PASSED":"PROGRAM NOT FEASIBLE IN TESTED CONFIGURATION",result.ok?"#53e09a":"#ff777c");$("metrics").textContent=result.reason+"\nValidated prefix: "+result.solved+" / "+result.count+" waypoints\nSeam: "+(result.distance*1000).toFixed(1)+" mm\nNominal seam time: "+(result.distance/SPEED).toFixed(1)+" s\n"+(result.ok?"Max sampled/interpolated error: "+(result.error*1000).toFixed(2)+" mm\nMax joint step: "+(result.maxStep*deg).toFixed(1)+"°\nOrientation: "+($("orientation").value==="position"?"not constrained":(result.angle*deg).toFixed(2)+"° max sampled error"):"No execution permitted.");sync();}
+async function task(fn){if(busy||run)return;busy=true;cancelRequested=false;sync();try{await wait();checkCancel();await fn();}catch(e){setStage(cancelRequested?"ANALYSIS · CANCELLED":"VALIDATION · ERROR");message(e.message,"#ff777c");event(cancelRequested?"analysis_cancelled":"analysis_error",{message:e.message});console.error(e);}finally{busy=false;cancelRequested=false;sync();}}
 function enter(){if(busy||run||!root)return;playing=false;event("new_program");baseMatrix([0,0,0]).decompose(root.position,root.quaternion,root.scale);for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}action.reset().play();mixer.setTime(0);mode="engineering";applyTablePose(0);base=[0,0,0];q=zero();points=[];clearAnchors();clearWorkpiece();selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";openWorkspace("setup");}
 function authored(){if(busy||run||!root)return;resetEvidence();setStage("AUTHORED");needsValidation=false;points=[];clearWorkpiece();applyTablePose(0);clearAnchors();for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}run=null;playing=false;mode="auto";selection=null;clearGroup(overlay);clearRec();plan=null;base=[0,0,0];baseMatrix(base).decompose(root.position,root.quaternion,root.scale);action.reset().play();mixer.setTime(0);$("play").textContent="Play animation";$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";message("Authored operation ready.");openWorkspace("home");sync();}
 function selectedTip(hit,index,owner=null){torchAxis=null;tipOwner=owner;$("axisnote").textContent="Select rear point on the straight nozzle axis to calibrate.";tipLink=index;tip=links[index].worldToLocal(hit.clone());tipName="User-selected TCP on assembly "+(index+1);$("tipnote").textContent=tipName;points=[];clearAnchors();selection=null;invalidate();showState();$("badge").textContent="TCP selected · select seam start and end";}
@@ -487,7 +497,7 @@ localGoalRot=a.object.getWorldQuaternion(new T.Quaternion()).invert().multiply(g
 }else{
 const a=surfaceAnchor(h);
 if(!pointAnchors[0]||a.object!==pointAnchors[0].object){$("badge").textContent="Choose the endpoint on the same surface/assembly as the start";return;}
-pointAnchors.push(a);points.push(h.point.clone());selection=null;updateAnchoredPoints();describeAnchor();invalidate();$("badge").textContent="Seam selected · Generate program";
+pointAnchors.push(a);points.push(h.point.clone());selection=null;updateAnchoredPoints();describeAnchor();invalidate();$("badge").textContent=surfaceReport?.ok?"Seam selected · Generate program":"Invalid straight seam · red marker shows first gap";
 }
 }});
 function offsets(){const a=[];for(const x of [-.2,-.1,0,.1,.2])for(const y of [-.2,-.1,0,.1,.2])for(const yaw of [0,-.3,.3])if(x||y||yaw)a.push([x,y,yaw]);return a.sort((a,b)=>Math.hypot(a[0],a[1])+.25*Math.abs(a[2])-Math.hypot(b[0],b[1])-.25*Math.abs(b[2]));}
@@ -513,7 +523,7 @@ $("clear").onclick=()=>{points=[];clearAnchors();selection=null;jobSeed=null;inv
 $("collision-screen").onchange=()=>invalidate();
 $("check-pose").onclick=()=>{const enabled=$("collision-screen").checked;if(!enabled){$("pose-collision").textContent="Enable collision screening in Simulation first.";return;}const ctx=collisionContext(),hit=screenPose(q,base,ctx);$("pose-collision").textContent=ctx?.unavailable?"Screen unavailable":hit?"Intersection: "+hit:"No intersection found in sampled geometry (limited scope).";};
 $("orientation").onchange=()=>{if(tip&&points.length===2&&!goalRot)goalRot=fk(q,base).rot;invalidate();};
-async function validateCurrent(fresh){selection=null;plan=null;robustResult=null;needsValidation=true;clearRec();if(fresh){const witness=recoveryWitness;resetEvidence();recoveryWitness=witness;}setStage("REVALIDATE · RUNNING");$("metrics").textContent="";draw();sync();const job=currentJob();if(!job)throw Error("Choose two distinct points, with a seam under 2.14 m.");message("Calculating welding program…");await wait();checkCancel();present(testPath(job,base));}
+async function validateCurrent(fresh){selection=null;plan=null;robustResult=null;needsValidation=true;clearRec();if(fresh){const witness=recoveryWitness;resetEvidence();recoveryWitness=witness;}setStage("REVALIDATE · RUNNING");$("metrics").textContent="";draw();sync();showSurfaceFeedback();if(surfaceReport&&!surfaceReport.ok){setStage("PATH · INVALID SURFACE");draw(0xff555f);message(surfaceReport.reason,"#ff777c");return;}const job=currentJob();if(!job)throw Error("Choose two distinct points, with a seam under 2.14 m.");message("Calculating welding program…");await wait();checkCancel();present(testPath(job,base));}
 $("generate").onclick=()=>task(()=>validateCurrent(true));
 $("revalidate").onclick=()=>task(()=>validateCurrent(false));
 $("example").onclick=()=>task(async()=>findSurfaceExample(false));
