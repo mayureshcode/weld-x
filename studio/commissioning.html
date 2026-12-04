@@ -81,21 +81,21 @@ footer{display:flex;gap:16px;align-items:center;font-size:11px}
 <div class="row"><button id="example">Reachable example</button><button id="challenge">Find recovery example</button></div>
 <small>Examples search straight segments on the selected mesh, not free space. Verify that the selected surface and seam represent the intended weld.</small>
 <button id="generate" class="wide primary">Generate &amp; validate program</button><p id="program-result" class="muted">No program generated.</p><button id="goto-simulation" class="wide">Open simulation</button></section>
-<section data-workspace="simulation optimization"><h2>Validation &amp; workflow</h2><p id="workflow-state" style="color:#ffbf47">SETUP</p><div id="status">Define a path to begin.</div><div id="metrics"></div>
+<section data-workspace="simulation optimization"><h2>Validation &amp; workflow</h2><p><label><input type="checkbox" id="collision-screen" checked> Screen workpiece / positioner collisions</label><br><small>Sampled mesh-edge intersection checks, not full-cell collision certification. Turning this off permits diagnostic kinematics only.</small></p><div id="collision-result" class="muted">Not evaluated.</div><p id="workflow-state" style="color:#ffbf47">SETUP</p><div id="status">Define a path to begin.</div><div id="metrics"></div>
 </section><section data-workspace="optimization"><h2>Corrective placement</h2><button id="search" class="wide" disabled>Find recommended position</button><div id="recommendation"></div>
 <label for="engineer">Engineer (local identity)</label><input id="engineer" maxlength="100" placeholder="Engineer name" style="width:100%">
 <button id="approve" class="wide primary" disabled>Approve recommendation</button><button id="apply" class="wide" disabled>Apply approved placement</button><button id="revalidate" class="wide" disabled>Revalidate current placement</button></section><section data-workspace="simulation optimization analysis"><button id="cancel" class="wide" disabled>Cancel analysis</button></section><section data-workspace="simulation"><h2>Program playback</h2>
 <div class="row"><button id="run" class="primary" disabled>Run program</button><button id="pause-run" disabled>Pause</button><button id="stop" disabled>Stop</button></div><label>Playback speed <select id="run-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label><progress id="run-progress" max="1" value="0" style="width:100%"></progress><p id="playback-info" class="muted">No playback started.</p><button id="goto-opt" class="wide">Open optimization</button>
 </section><section data-workspace="setup optimization"><button id="resetbase" class="wide">Reset installation position</button></section>
 <section data-workspace="setup simulation"><h2>Calculated robot state</h2><div id="joints">—</div><div id="tcp">—</div><small>Calculated from the same robot model used for motion. World frame: Three.js Y-up.</small></section>
-<section data-workspace="setup"><h2>Manual joint jogging</h2><small>Visual kinematics only; observed motion ranges, no collision checks.</small><div id="jog-controls"></div><button id="jog-home" class="wide">Return to reference pose</button><button id="goto-program" class="wide primary">Continue to path programming</button></section><section data-workspace="simulation"><h2>Generated joint program</h2><small>Calculated waypoint samples, not RAPID or controller-ready code.</small><pre id="program-samples">No validated program.</pre><button id="export-program" class="wide" disabled>Export joint samples (CSV)</button></section><section id="evidence" data-workspace="optimization analysis"><h2>Engineering evidence</h2>
+<section data-workspace="setup"><h2>Manual joint jogging</h2><button id="check-pose" class="wide">Check current pose for intersections</button><small id="pose-collision">Not evaluated.</small><small>Visual kinematics only; observed motion ranges, no collision checks.</small><div id="jog-controls"></div><button id="jog-home" class="wide">Return to reference pose</button><button id="goto-program" class="wide primary">Continue to path programming</button></section><section data-workspace="simulation"><h2>Generated joint program</h2><small>Calculated waypoint samples, not RAPID or controller-ready code.</small><pre id="program-samples">No validated program.</pre><button id="export-program" class="wide" disabled>Export joint samples (CSV)</button></section><section id="evidence" data-workspace="optimization analysis"><h2>Engineering evidence</h2>
 <details data-detail-workspace="optimization" open><summary>Placement optimization</summary><label>Yaw slice <select id="mapyaw"><option value="0">0°</option><option value="-0.3">−17.19°</option><option value="0.3">+17.19°</option></select></label><svg id="map" viewBox="0 0 280 260" role="img" aria-label="Evaluated robot placements"></svg><small>Green: kinematic pass · red: failed search · hollow: untested · star: recommendation. No interpolation.</small><p id="candidate-count"></p><div id="candidate-list"></div><pre id="candidate-detail"></pre></details>
 <details data-detail-workspace="optimization analysis" open><summary>Before / after &amp; diagnostics</summary><pre id="comparison">No validation yet.</pre><pre id="diagnostics">No evidence yet.</pre></details>
 <details data-detail-workspace="analysis"><summary>Uncertainty sensitivity</summary><small>Optional kinematic checks, not observed ROS or physical execution.</small><button id="robust" class="wide" disabled>Run uncertainty trials</button><pre id="robust-result">Not evaluated.</pre></details>
 <details data-detail-workspace="analysis"><summary>Exact job configuration</summary><pre id="jobdetails"></pre></details>
 <details data-detail-workspace="analysis"><summary>Audit history &amp; report</summary><button id="export" class="wide">Export session evidence (JSON)</button><pre id="auditlog">Session started.</pre><small>Local session log, not a certified or tamper-proof audit.</small></details></section>
 </div></aside></main>
-<footer><strong id="footer-state">LOADING</strong><span>Authored demo is prerecorded. Generated paths: sampled kinematics only. Collision, physics, approach/retreat, physical welding and ROS execution not verified.</span></footer>
+<footer><strong id="footer-state">LOADING</strong><span>Authored demo is prerecorded. Generated paths: sampled kinematics only. Sampled workpiece/positioner collision screening only; full-cell collision, physics, approach/retreat and ROS execution not verified.</span></footer>
 <script type="module">
 import * as T from "three";
 import {GLTFLoader} from "./vendor/GLTFLoader.js";
@@ -111,7 +111,7 @@ new ResizeObserver(()=>{const w=$("view").clientWidth,h=$("view").clientHeight;i
 let model,root,links,ref,rel,axes,pivots,lo,hi,mid,parentWorld,rootPos,rootRot,rootScale,mixer,action,duration;
 let mode="auto",playing=false,busy=false,selection=null,tip=null,tipLink=5,tipName="",points=[],goalRot=null,plan=null,recommend=null,jobSeed=null,base=[0,0,0],q=Array(6).fill(0),run=null,previous=performance.now();
 let positionerRoot=null,tableBindings=[],tableOwners=new Map(),tableTime=0,pointAnchors=[],localGoalRot=null;
-let workspace="home",playbackPaused=false;let approval=null,needsValidation=false,recoveryWitness=null,appliedApproval=null,initialResult=null,rows=[],robustResult=null,history=[],cancelRequested=false,stage="SETUP",sessionId=Date.now().toString(36);
+let robotCollisionMeshes=[],collisionGeometryCache=new WeakMap();let workspace="home",playbackPaused=false;let approval=null,needsValidation=false,recoveryWitness=null,appliedApproval=null,initialResult=null,rows=[],robustResult=null,history=[],cancelRequested=false,stage="SETUP",sessionId=Date.now().toString(36);
 let workpieceMesh=null,workpieceHit=null;let torchAxis=null,tipOwner=null;let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
 const wait=()=>new Promise(r=>setTimeout(r,0));
 function message(s,color="#e8edf3"){$("status").textContent=s;$("status").style.color=color;$("viewport-status").textContent=s;$("viewport-status").style.color=color;}
@@ -119,13 +119,14 @@ function clearGroup(g){while(g.children.length){const o=g.children[0];g.remove(o
 function clearRec(){recommend=null;approval=null;clearGroup(marks);$("recommendation").textContent="";}
 function event(kind,data={}){history.push({seq:history.length+1,time:new Date().toISOString(),kind,...data});$("auditlog").textContent=history.slice(-35).reverse().map(e=>e.seq+" · "+e.kind+" · "+e.time.slice(11,19)).join("\n");}
 function setStage(value){stage=value;$("workflow-state").textContent="WORKFLOW · "+value;$("footer-state").textContent=value;}
-function compact(r){return r?{ok:r.ok,solved:r.solved,count:r.count,error_mm:r.error*1000,angle_deg:r.angle*deg,max_step_deg:r.maxStep*deg,reason:r.reason,base:r.base}:null;}
+function compact(r){return r?{collision_screen:r.collision||null,ok:r.ok,solved:r.solved,count:r.count,error_mm:r.error*1000,angle_deg:r.angle*deg,max_step_deg:r.maxStep*deg,reason:r.reason,base:r.base}:null;}
 function fmtBase(b){return b.map((x,i)=>(x*(i===2?deg:1000)).toFixed(i===2?1:0)).join(" / ")+" (mm, mm, °)";}
-function configuration(){return {model:"Reconstructed WELD-X GLB",frame:"Three.js Y-up; base offsets in workcell parent frame",workpiece:workpieceMesh?.uuid||null,workpiece_name:workpieceMesh?.name||null,positioner_authored_time_s:tableTime,base:copy(base),tcp_link:tip?tipLink+1:null,tcp_local_m:tip?.toArray()||null,torch_axis_local:torchAxis?.toArray()||null,orientation_mode:$("orientation").value,held_orientation:goalRot?.toArray()||null,travel_tilt_deg:Number($("tilt").value),reverse_normal:$("flipnormal").checked,seam_world_m:points.map(p=>p.toArray()),seam_local_m:pointAnchors.map(a=>({frame:a.object.name,point:a.local.toArray(),normal:a.normal?.toArray()||null})),position_tolerance_m:POS,angular_tolerance_rad:ANG,waypoint_spacing_m:STEP,nominal_speed_m_s:SPEED,observed_joint_ranges_deg:lo?.map((v,i)=>[v*deg,hi[i]*deg])||[]};}
+function configuration(){return {model:"Reconstructed WELD-X GLB",frame:"Three.js Y-up; base offsets in workcell parent frame",workpiece:workpieceMesh?.uuid||null,workpiece_name:workpieceMesh?.name||null,positioner_authored_time_s:tableTime,base:copy(base),tcp_link:tip?tipLink+1:null,tcp_local_m:tip?.toArray()||null,torch_axis_local:torchAxis?.toArray()||null,orientation_mode:$("orientation").value,held_orientation:goalRot?.toArray()||null,travel_tilt_deg:Number($("tilt").value),reverse_normal:$("flipnormal").checked,seam_world_m:points.map(p=>p.toArray()),seam_local_m:pointAnchors.map(a=>({frame:a.object.name,point:a.local.toArray(),normal:a.normal?.toArray()||null})),collision_screen:$("collision-screen").checked,position_tolerance_m:POS,angular_tolerance_rad:ANG,waypoint_spacing_m:STEP,nominal_speed_m_s:SPEED,observed_joint_ranges_deg:lo?.map((v,i)=>[v*deg,hi[i]*deg])||[]};}
 function key(){return JSON.stringify(configuration());}
 function diagnostics(){const r=plan,old=initialResult;$("jobdetails").textContent=JSON.stringify(configuration(),null,2);$("comparison").textContent="Original: "+(old?old.solved+"/"+old.count+" · "+fmtBase(old.base):"not evaluated")+"\nCurrent: "+(r?r.solved+"/"+r.count+" · "+fmtBase(r.base):"not validated")+"\nRecommended: "+(recommend?recommend.result.solved+"/"+recommend.result.count+" · "+fmtBase(recommend.b):"none");
-$("diagnostics").textContent=r?["Sampled surface: passed","Pose / continuity / interpolation: "+(r.ok?"passed":r.reason),"Validated prefix: "+r.solved+"/"+r.count,"Position residual on validated prefix: "+(r.solved?(r.error*1000).toFixed(2)+" mm":"not available"),"Orientation: "+($("orientation").value==="position"?"not constrained":r.solved?(r.angle*deg).toFixed(2)+"° on validated prefix":"not available"),"Collision / clearance: NOT EVALUATED","Physical execution: NOT EVALUATED"].join("\n"):"No current validation. Collision and physical execution not evaluated.";
-$("robust-result").textContent=robustResult?robustResult.summary:"Not evaluated for current configuration.";}
+$("diagnostics").textContent=r?["Sampled surface: passed","Pose / continuity / interpolation: "+(r.ok?"passed":r.reason),"Validated prefix: "+r.solved+"/"+r.count,"Position residual on validated prefix: "+(r.solved?(r.error*1000).toFixed(2)+" mm":"not available"),"Orientation: "+($("orientation").value==="position"?"not constrained":r.solved?(r.angle*deg).toFixed(2)+"° on validated prefix":"not available"),"Collision: "+(r.collision?.status||"NOT EVALUATED"),"Full-cell clearance / self-collision: NOT EVALUATED","Physical execution: NOT EVALUATED"].join("\n"):"No current validation. Collision and physical execution not evaluated.";
+$("robust-result").textContent=robustResult?robustResult.summary:"Not evaluated for current configuration.";
+$("collision-result").textContent=r?.collision?(r.collision.status+(r.collision.detail?" · "+r.collision.detail:"")):"Not evaluated for current program.";}
 function resetEvidence(){rows=[];recoveryWitness=null;appliedApproval=null;initialResult=null;robustResult=null;$("candidate-detail").textContent="Select an evaluated placement.";renderCandidates();}
 function gridCandidates(current){const out=[];for(const x of [-.2,-.1,0,.1,.2])for(const y of [-.2,-.1,0,.1,.2])for(const a of [-.3,0,.3]){const b=[x,y,a];if(b.every((v,i)=>Math.abs(v-current[i])<1e-8))continue;const d=b.map((v,i)=>v-current[i]);out.push({b,d,cost:Math.hypot(d[0],d[1])+.25*Math.abs(d[2])});}return out.sort((a,b)=>a.cost-b.cost);}
 function renderCandidates(){const svg=$("map");svg.replaceChildren();const ns="http://www.w3.org/2000/svg",el=(tag,attrs,label)=>{const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(label!==undefined)e.textContent=label;svg.append(e);return e;},X=v=>40+(v+.2)*500,Y=v=>220-(v+.2)*500,yaw=Number($("mapyaw").value);
@@ -138,7 +139,7 @@ el("text",{x:240,y:253,fill:"#b9c4d0","font-size":10,"text-anchor":"end"},"X (mm
 $("candidate-count").textContent=rows.length+" evaluated · "+rows.filter(x=>x.result.ok).length+" kinematic passes";
 $("candidate-list").replaceChildren();for(const row of rows){const button=document.createElement("button");button.textContent=(row.result.ok?"PASS ":"FAIL ")+fmtBase(row.b)+" · "+row.result.solved+"/"+row.result.count;button.onclick=()=>{$("candidate-detail").textContent=JSON.stringify(compact(row.result),null,2);};$("candidate-list").append(button);}}
 function checkCancel(){if(cancelRequested)throw Error("Analysis cancelled.");}
-function snapshot(){return {schema:1,session:sessionId,scope:"browser kinematic simulation only",configuration:configuration(),stage,initial:compact(initialResult),current:compact(plan),candidates:rows.map(x=>compact(x.result)),recommendation:recommend?compact(recommend.result):null,approval,appliedApproval,uncertainty:robustResult,history,limitations:["No collision or clearance validation","No physical execution","No calibrated process or safety qualification"]};}
+function snapshot(){return {schema:1,session:sessionId,scope:"browser kinematic simulation only",configuration:configuration(),stage,initial:compact(initialResult),current:compact(plan),candidates:rows.map(x=>compact(x.result)),recommendation:recommend?compact(recommend.result):null,approval,appliedApproval,uncertainty:robustResult,history,limitations:["Sampled collision screening only; no full-cell collision or clearance validation","No physical execution","No calibrated process or safety qualification"]};}
 $("mapyaw").onchange=renderCandidates;
 $("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="weldx-evidence-"+sessionId+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $("cancel").onclick=()=>{cancelRequested=true;message("Cancellation requested…");};
@@ -155,7 +156,7 @@ $("apply").disabled=busy||!!run||!recommend||!approval||approval.key!==key();
 $("revalidate").disabled=busy||!!run||!eng||!tip||points.length!==2;
 $("cancel").disabled=!busy;$("robust").disabled=busy||!!run||!plan?.ok||needsValidation;
 $("run").disabled=busy||!!run||!eng||!plan?.ok||needsValidation||plan.key!==key();diagnostics();
-$("stop").disabled=!run;$("pause-run").disabled=!run;$("pause-run").textContent=playbackPaused?"Resume":"Pause";$("engineering").hidden=!eng;$("authored").hidden=eng;
+$("collision-screen").disabled=!ready||!eng||busy||!!run;$("check-pose").disabled=!ready||!eng||busy||!!run||!workpieceMesh;$("stop").disabled=!run;$("pause-run").disabled=!run;$("pause-run").textContent=playbackPaused?"Resume":"Pause";$("engineering").hidden=!eng;$("authored").hidden=eng;
 $("export-program").disabled=!plan?.ok||needsValidation||plan.key!==key();
 $("program-result").textContent=plan?(plan.ok?"Validated "+plan.solved+"/"+plan.count+" waypoints.":"Failed: "+plan.reason):"No current validated program.";
 $("tree-model").textContent=ready?"Latest GLB loaded":"Loading / unavailable";$("tree-tcp").textContent=tip?(torchAxis?"Tip + axis selected":"Tip selected"):"Not calibrated";$("tree-table").textContent=tableTime.toFixed(1)+" s authored pose";$("tree-part").textContent=workpieceMesh?(workpieceMesh.name||"Selected mesh"):"Not selected";$("tree-job").textContent=plan?(plan.ok?"Validated · "+plan.count+" points":"Validation failed"):points.length===2?"Seam defined":"Not defined";
@@ -176,12 +177,12 @@ chain=chain.clone().multiply(d).multiply(rel[i]);result.push(chain);
 if(write){localBase.decompose(root.position,root.quaternion,root.scale);for(let i=0;i<6;i++){result[i].decompose(links[i].position,links[i].quaternion,links[i].scale);links[i].updateMatrix();}root.updateWorldMatrix(true,true);
 for(const a of attachments){const world=links[a.link].matrixWorld.clone().multiply(a.relative);a.object.parent.updateWorldMatrix(true,false);a.object.parent.matrixWorld.clone().invert().multiply(world).decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateWorldMatrix(false,true);}
 }
-if(!tip)return null;
+if(!tip)return {pos:null,linkWorld:result.map(m=>worldBase.clone().multiply(m))};
 const tool=worldBase.clone().multiply(result[tipLink]),pos=tip.clone().add(tcpDelta||V()).applyMatrix4(tool),rot=new T.Quaternion().setFromRotationMatrix(tool).normalize();
-return {pos,rot,dir:torchAxis?torchAxis.clone().applyQuaternion(rot).normalize():null,jointAxes,jointPivots};
+return {pos,rot,dir:torchAxis?torchAxis.clone().applyQuaternion(rot).normalize():null,jointAxes,jointPivots,linkWorld:result.map(m=>worldBase.clone().multiply(m))};
 }
-function showState(){const f=fk(q,base,true);for(let i=0;i<6;i++){const s=$("jog-"+i),v=$("jogval-"+i);if(s)s.value=q[i]*deg;if(v)v.textContent=(q[i]*deg).toFixed(1)+"°";}$("joints").textContent=q.map((a,i)=>"J"+(i+1)+"  "+(a*deg).toFixed(2)+"°").join("   ");
-$("tcp").textContent=f?"X "+f.pos.x.toFixed(3)+"   Y "+f.pos.y.toFixed(3)+"   Z "+f.pos.z.toFixed(3)+" m":"TCP not selected";
+function showState(){$("pose-collision").textContent="Pose changed · check again.";const f=fk(q,base,true);for(let i=0;i<6;i++){const s=$("jog-"+i),v=$("jogval-"+i);if(s)s.value=q[i]*deg;if(v)v.textContent=(q[i]*deg).toFixed(1)+"°";}$("joints").textContent=q.map((a,i)=>"J"+(i+1)+"  "+(a*deg).toFixed(2)+"°").join("   ");
+$("tcp").textContent=f?.pos?"X "+f.pos.x.toFixed(3)+"   Y "+f.pos.y.toFixed(3)+"   Z "+f.pos.z.toFixed(3)+" m":"TCP not selected";
 }
 function rotationError(target,current){const d=target.clone().multiply(current.clone().invert()).normalize();if(d.w<0)d.set(-d.x,-d.y,-d.z,-d.w);const v=V(d.x,d.y,d.z),n=v.length();return n<1e-10?V():v.multiplyScalar(2*Math.atan2(n,d.w)/n);}
 function linear(A,b){const a=A.map((row,i)=>[...row,b[i]]),n=b.length;for(let k=0;k<n;k++){let p=k;for(let i=k+1;i<n;i++)if(Math.abs(a[i][k])>Math.abs(a[p][k]))p=i;[a[p],a[k]]=[a[k],a[p]];if(Math.abs(a[k][k])<1e-12)return null;const t=a[k][k];for(let j=k;j<=n;j++)a[k][j]/=t;for(let i=0;i<n;i++)if(i!==k){const t=a[i][k];for(let j=k;j<=n;j++)a[i][j]-=t*a[k][j];}}return a.map(row=>row[n]);}
@@ -206,13 +207,64 @@ if(!changed)break;
 return best;
 }
 function makePath(a,b,orientation,seed){const distance=a.distanceTo(b),count=Math.max(3,Math.ceil(distance/STEP)+1);if(distance<.002||count>180)return null;return {a:a.clone(),b:b.clone(),distance,count,orientation:orientation?.axis?{axis:orientation.axis.clone()}:orientation?.clone()||null,seed:seed?copy(seed):null};}
-function testPath(job,b,tcpDelta=null){let samples=[],error=0,angle=0,solved=0,maxStep=0,previousQ=null,reason="";
+// Collision screen: deterministic sampled robot mesh edges against actual
+// positioner/workpiece triangles. No solid containment or full-cell certification.
+function meshInfo(mesh){
+const g=mesh.geometry;if(!g?.attributes?.position)return null;
+if(collisionGeometryCache.has(g))return collisionGeometryCache.get(g);
+g.computeBoundingBox();const box=g.boundingBox.clone(),p=g.attributes.position,index=g.index,total=Math.floor((index?index.count:p.count)/3),edges=[];
+const count=Math.min(32,total);
+for(let k=0;k<count;k++){
+const j=3*Math.floor(k*total/count),v=[0,1,2].map(i=>V().fromBufferAttribute(p,index?index.getX(j+i):j+i));
+for(const [a,b] of [[0,1],[1,2],[2,0]])if(v[a].distanceToSquared(v[b])>1e-12)edges.push([v[a],v[b]]);
+}
+const info={box,edges};collisionGeometryCache.set(g,info);return info;
+}
+function rebuildRobotCollision(){
+robotCollisionMeshes=[];model.updateWorldMatrix(true,true);const seen=new Set();
+for(const [owner,i] of [...links.map((l,i)=>[l,i]),...attachments.map(a=>[a.object,a.link])]){
+owner.traverse(o=>{if(!o.isMesh||seen.has(o))return;const info=meshInfo(o);if(!info)return;seen.add(o);
+robotCollisionMeshes.push({name:o.name||"robot mesh",link:i,relative:links[i].matrixWorld.clone().invert().multiply(o.matrixWorld),info});});
+}
+}
+const collisionMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
+function collisionContext(){
+if(!$("collision-screen").checked)return null;
+if(!workpieceMesh||!robotCollisionMeshes.length)return {unavailable:true,obstacles:[]};
+model.updateWorldMatrix(true,true);const list=[],seen=new Set();
+const add=o=>{if(!o.isMesh||seen.has(o)||isUnder(o,root)||attachments.some(a=>isUnder(o,a.object)))return;
+const info=meshInfo(o);if(!info)return;seen.add(o);
+const proxy=new T.Mesh(o.geometry,collisionMaterial);proxy.matrixWorld.copy(o.matrixWorld);
+list.push({name:o.name||"positioner mesh",box:info.box.clone().applyMatrix4(o.matrixWorld),proxy,selected:o===workpieceMesh});};
+if(positionerRoot)positionerRoot.traverse(add);
+for(const o of tableOwners.keys())o.traverse(add);
+add(workpieceMesh);return {obstacles:list,unavailable:!list.length};
+}
+function segmentHit(a,b,obstacle,ray,tcp,link){
+const direction=b.clone().sub(a),length=direction.length();if(length<1e-8)return false;
+const edgeBox=new T.Box3().setFromPoints([a,b]);if(!edgeBox.intersectsBox(obstacle.box))return false;
+ray.set(a,direction.multiplyScalar(1/length));ray.near=0;ray.far=length;
+return ray.intersectObject(obstacle.proxy,false).some(h=>!(obstacle.selected&&link===5&&tcp&&h.point.distanceTo(tcp)<=.003));
+}
+function screenPose(angles,b,ctx,tcpDelta=null){
+if(!ctx||ctx.unavailable)return null;
+const f=fk(angles,b,false,tcpDelta),ray=new T.Raycaster();
+for(const mesh of robotCollisionMeshes){
+const world=f.linkWorld[mesh.link].clone().multiply(mesh.relative),box=mesh.info.box.clone().applyMatrix4(world);
+for(const o of ctx.obstacles){if(!box.intersectsBox(o.box))continue;
+for(const [a,z] of mesh.info.edges){if(segmentHit(a.clone().applyMatrix4(world),z.clone().applyMatrix4(world),o,ray,f.pos,mesh.link))return "J"+(mesh.link+1)+" ("+mesh.name+") intersects "+o.name;}
+}}
+return null;
+}
+function testPath(job,b,tcpDelta=null){const ctx=collisionContext();let checked=0,collisionDetail=null;let samples=[],error=0,angle=0,solved=0,maxStep=0,previousQ=null,reason="";
 const seeds=[job.seed||mid,mid,zero(),lo.map((x,i)=>x*.65+hi[i]*.35),lo.map((x,i)=>x*.35+hi[i]*.65)];
-for(let i=0;i<job.count;i++){const p=job.a.clone().lerp(job.b,i/(job.count-1));const s=solve(p,b,previousQ?[previousQ]:seeds,job.orientation,tcpDelta);if(!s?.ok){reason="No feasible "+(job.orientation?"position + orientation":"position")+" solution at waypoint "+(i+1)+" within observed joint ranges and solver budget."+(s?" Best tested residual: "+(s.error*1000).toFixed(1)+" mm / "+(s.angle*deg).toFixed(1)+"°":"");break;}
+for(let i=0;i<job.count;i++){const p=job.a.clone().lerp(job.b,i/(job.count-1));let s=solve(p,b,previousQ?[previousQ]:seeds,job.orientation,tcpDelta);if(!s?.ok){reason="No feasible "+(job.orientation?"position + orientation":"position")+" solution at waypoint "+(i+1)+" within observed joint ranges and solver budget."+(s?" Best tested residual: "+(s.error*1000).toFixed(1)+" mm / "+(s.angle*deg).toFixed(1)+"°":"");break;}
+if(ctx?.unavailable){reason="Collision screen unavailable: select workpiece and verify robot geometry.";break;}
+if(ctx){checked++;let hit=screenPose(s.q,b,ctx,tcpDelta);if(hit){const firstHit=hit;for(const seed of seeds){const alt=solve(p,b,[seed],job.orientation,tcpDelta);if(!alt?.ok)continue;if(previousQ&&Math.max(...alt.q.map((x,k)=>Math.abs(x-previousQ[k])))>.35)continue;checked++;if(!screenPose(alt.q,b,ctx,tcpDelta)){s=alt;hit=null;break;}}if(hit){collisionDetail=firstHit;reason="Sampled mesh intersection at waypoint "+(i+1)+": "+firstHit;break;}}}
 if(previousQ){const step=Math.max(...s.q.map((x,k)=>Math.abs(x-previousQ[k])));maxStep=Math.max(maxStep,step);if(step>.35){reason="Joint continuity check failed at waypoint "+(i+1)+".";break;}
-for(const t of [.25,.5,.75]){const v=previousQ.map((x,k)=>x+(s.q[k]-x)*t),target=job.a.clone().lerp(job.b,(i-1+t)/(job.count-1)),e=residual(fk(v,b,false,tcpDelta),target,job.orientation);error=Math.max(error,e.p.length());angle=Math.max(angle,e.angle);if(e.p.length()>.003||e.angle>ANG){reason="Interpolated seam tracking failed near waypoint "+(i+1)+".";break;}}if(reason)break;}
+for(const t of [.25,.5,.75]){const v=previousQ.map((x,k)=>x+(s.q[k]-x)*t),target=job.a.clone().lerp(job.b,(i-1+t)/(job.count-1)),e=residual(fk(v,b,false,tcpDelta),target,job.orientation);error=Math.max(error,e.p.length());angle=Math.max(angle,e.angle);if(ctx){checked++;const hit=screenPose(v,b,ctx,tcpDelta);if(hit){collisionDetail=hit;reason="Sampled mesh intersection between waypoints "+i+" and "+(i+1)+": "+hit;break;}}if(e.p.length()>.003||e.angle>ANG){reason="Interpolated seam tracking failed near waypoint "+(i+1)+".";break;}}if(reason)break;}
 samples.push(s.q);previousQ=s.q;solved++;error=Math.max(error,s.error);angle=Math.max(angle,s.angle);}
-return {ok:solved===job.count,solved,count:job.count,samples,error,angle,maxStep,reason:reason||"Sampled seam and interpolation passed.",distance:job.distance,base:copy(b)};
+return {ok:solved===job.count,solved,count:job.count,samples,error,angle,maxStep,reason:reason||"Sampled seam and interpolation passed.",distance:job.distance,base:copy(b),collision:{status:!ctx?"DISABLED · diagnostic only":ctx.unavailable?"UNAVAILABLE":collisionDetail?"INTERSECTION DETECTED":solved===job.count?"NO INTERSECTION DETECTED IN SAMPLES":"INCOMPLETE",checked_poses:checked,detail:collisionDetail,scope:"selected workpiece and indexed positioner; sampled robot mesh edges; 3 mm intended TCP contact exception on selected mesh"}};
 }
 function seamDirection(){
 if(pointAnchors.length!==2||!pointAnchors.every(a=>a.normal))throw Error("Pick two points on a mesh surface to define a torch direction.");
@@ -413,7 +465,7 @@ function manualMount(hit){
 const candidates=externalNodes.filter(o=>!tableOwners.has(o)&&isUnder(hit.object,o)).sort((a,b)=>depth(b)-depth(a));
 if(!candidates.length){$("badge").textContent="Click a detached animated torch component, not the workpiece or robot";return;}
 const o=candidates[0];if(attachments.some(a=>a.object===o)){selection=null;$("badge").textContent="Component already attached. Select the torch tip.";return;}
-attachments.push(captureAttachment(o,5,true));attachments.sort((a,b)=>depth(a.object)-depth(b.object));tip=null;torchAxis=null;tipOwner=null;points=[];clearAnchors();selection=null;invalidate();showState();mountSummary();$("tipnote").textContent="Reselect the actual torch tip after attaching."; $("badge").textContent="Manual wrist attachment added at authored reference pose · inspect alignment";
+attachments.push(captureAttachment(o,5,true));attachments.sort((a,b)=>depth(a.object)-depth(b.object));rebuildRobotCollision();tip=null;torchAxis=null;tipOwner=null;points=[];clearAnchors();selection=null;invalidate();showState();mountSummary();$("tipnote").textContent="Reselect the actual torch tip after attaching."; $("badge").textContent="Manual wrist attachment added at authored reference pose · inspect alignment";
 }
 const ray=new T.Raycaster();let down=null;
 renderer.domElement.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY];});
@@ -458,6 +510,8 @@ $("tablepose").oninput=e=>indexTable(e.target.value);$("tablehome").onclick=()=>
 $("workpiece").onclick=()=>{selection="workpiece";$("badge").textContent="Click the actual grey workpiece, not its fixture";};
 $("pick").onclick=()=>{selection="start";points=[];clearAnchors();invalidate();$("badge").textContent="Click seam START on workpiece";};
 $("clear").onclick=()=>{points=[];clearAnchors();selection=null;jobSeed=null;invalidate();};
+$("collision-screen").onchange=()=>invalidate();
+$("check-pose").onclick=()=>{const enabled=$("collision-screen").checked;if(!enabled){$("pose-collision").textContent="Enable collision screening in Simulation first.";return;}const ctx=collisionContext(),hit=screenPose(q,base,ctx);$("pose-collision").textContent=ctx?.unavailable?"Screen unavailable":hit?"Intersection: "+hit:"No intersection found in sampled geometry (limited scope).";};
 $("orientation").onchange=()=>{if(tip&&points.length===2&&!goalRot)goalRot=fk(q,base).rot;invalidate();};
 async function validateCurrent(fresh){selection=null;plan=null;robustResult=null;needsValidation=true;clearRec();if(fresh){const witness=recoveryWitness;resetEvidence();recoveryWitness=witness;}setStage("REVALIDATE · RUNNING");$("metrics").textContent="";draw();sync();const job=currentJob();if(!job)throw Error("Choose two distinct points, with a seam under 2.14 m.");message("Calculating welding program…");await wait();checkCancel();present(testPath(job,base));}
 $("generate").onclick=()=>task(()=>validateCurrent(true));
@@ -501,7 +555,7 @@ mixer=new T.AnimationMixer(model);if(!gltf.animations[0])throw Error("Authored a
 rootPos=root.position.clone();rootRot=root.quaternion.clone();rootScale=root.scale.clone();parentWorld=root.parent.matrixWorld.clone();ref=links.map(l=>{l.updateMatrix();return l.matrix.clone();});rel=ref.map((m,i)=>i?ref[i-1].clone().invert().multiply(m):m.clone());
 axes=analysis.map(a=>V(...a.axis_candidate).normalize());pivots=analysis.map(a=>V(...a.pivot_candidate_m));lo=analysis.map(a=>Math.min(0,a.minimum_angle_deg)*rad);hi=analysis.map(a=>Math.max(0,a.maximum_angle_deg)*rad);mid=lo.map((x,i)=>(x+hi[i])/2);
 analyzeAttachments(gltf.animations[0]);
-setupTable(gltf.animations[0]);installJog();
+setupTable(gltf.animations[0]);rebuildRobotCollision();installJog();
 const box=new T.Box3().setFromObject(model),center=box.getCenter(V()),size=box.getSize(V()),r=Math.max(size.x,size.y,size.z,.1);camera.position.copy(center).add(V(r*1.15,r*.85,r*1.15));controls.target.copy(center);controls.update();$("timeline").max=duration;mixer.addEventListener("finished",()=>{playing=false;$("play").textContent="Play animation";});$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";setStage("STATION READY");message("Authored operation ready. Play animation or start a commissioning job.");sync();
 }catch(e){root=null;$("badge").textContent="Startup failed: "+e.message;console.error(e);sync();}
 </script></body></html>
