@@ -19,47 +19,83 @@ button.primary{background:#d89924;color:#12161b;font-weight:700;border-color:#ff
 #status{white-space:pre-line;font-weight:650;line-height:1.45}#metrics,#joints,#tcp,#recommendation{white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.6;font-size:13px}
 #timeline{width:100%;accent-color:#ffb526}footer{padding:8px 16px;background:#1c232c;font-size:12px;color:#c2cad4}
 @media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:minmax(180px,48vh) 1fr}aside{border-left:0}header small{display:none}}
+
+/* One workstation: ribbon, shared viewport, task inspector and status bar. */
+:root{font:14px system-ui,sans-serif;background:#10151c;color:#e8edf3}
+body{grid-template-rows:auto auto minmax(0,1fr) auto}
+header{padding:12px 18px;background:#101820;gap:14px}
+header h1{font-size:25px;letter-spacing:1px}
+#scope-chip{margin-left:auto;border:1px solid #79642e;color:#ffd17b;border-radius:4px;padding:5px 9px;font-size:11px;white-space:nowrap}
+.ribbon{display:flex;align-items:center;gap:5px;padding:7px 12px;background:#202a35;border-bottom:1px solid #435064;overflow-x:auto}
+.ribbon button{white-space:nowrap;border:1px solid transparent;background:transparent;padding:9px 14px;font-weight:650;color:#c4d1de}
+.ribbon button[aria-selected=true]{background:#111820;border-color:#576779;color:#ffbf47;box-shadow:inset 0 -2px #ffbf47}
+.ribbon .spacer{flex:1}.ribbon #fullscreen{border-color:#596778}
+main{grid-template-columns:185px minmax(0,1fr) 355px}
+#station-tree{padding:15px 12px;background:#151e28;border-right:1px solid #374554;overflow:auto;font-size:12px}
+#station-tree h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#99aabd}
+.tree-row{padding:9px 5px;border-bottom:1px solid #2b3948;line-height:1.4}
+.tree-row strong{display:block;color:#e6edf4;font-weight:600}
+.tree-row span{color:#9fbbce;font-size:11px;overflow-wrap:anywhere}
+#station-tree button{width:100%;text-align:left;font-size:12px;margin-top:10px}
+aside{background:#18222d;border-left:1px solid #435064;padding:12px 15px}
+#workspace-label{font-size:12px;color:#ffbf47;text-transform:uppercase;letter-spacing:1px;margin:0 0 8px}
+section{padding:13px 0;border-color:#344454}
+section h2{font-size:14px;color:#e9f0f6}
+#view{background:#101318}
+#badge{max-width:calc(100% - 24px);font-size:12px}
+#viewport-status{position:absolute;top:52px;left:12px;max-width:calc(100% - 24px);padding:7px 10px;border-radius:4px;background:#121c27e8;border:1px solid #42536a;font-size:12px;pointer-events:none;white-space:pre-line}
+#camera-bar{z-index:2}
+button.primary{background:#e2a634}
+#program-samples{max-height:230px;overflow:auto;font:11px ui-monospace,monospace;white-space:pre}
+.jog-row{display:grid;grid-template-columns:28px 1fr 55px;align-items:center;gap:6px;margin:8px 0}
+.jog-row input{width:100%;accent-color:#ffbf47}.jog-row output{text-align:right;font:12px ui-monospace,monospace}
+#footer-state{color:#ffbf47;white-space:nowrap}
+footer{display:flex;gap:16px;align-items:center;font-size:11px}
+[hidden]{display:none!important}
+@media(max-width:1100px){main{grid-template-columns:minmax(0,1fr) 330px}#station-tree{display:none}}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:minmax(180px,46vh) minmax(0,1fr)}header span{display:none}.ribbon button{padding:7px 9px}aside{border-left:0}footer{font-size:10px}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head><body>
-<header><h1>WELD-X</h1><span>Virtual Commissioning Studio</span><small>Experimental • Kinematic only</small><a href="http://127.0.0.1:8765/" target="_blank" rel="noopener" style="margin-left:auto;font-size:12px">ROS engineering dashboard ↗</a></header>
-<main><div id="view"><div id="badge">Loading original workcell…</div><div id="camera-bar"><button id="camhome">Isometric</button><button id="camtop">Top</button><button id="camside">Side</button><button id="camwork">Focus workpiece</button><button id="camrobot">Focus robot</button></div></div>
-<aside>
-<section><h2>01 / Workcell</h2><div class="row"><button id="auto">Authored demo</button><button id="commission" class="primary">New program</button></div>
+<header><h1>WELD-X</h1><span>Virtual Commissioning Workstation</span><div id="scope-chip">KINEMATIC SIMULATION · OFFLINE</div></header>
+<nav class="ribbon" aria-label="Workspaces" role="tablist"><button data-tab="home" role="tab" aria-selected="true">Home</button><button data-tab="setup" role="tab" aria-selected="false">Setup</button><button data-tab="program" role="tab" aria-selected="false">Path &amp; Program</button><button data-tab="simulation" role="tab" aria-selected="false">Simulation</button><button data-tab="optimization" role="tab" aria-selected="false">Optimization</button><button data-tab="analysis" role="tab" aria-selected="false">Analysis &amp; Report</button><div class="spacer"></div><button id="fullscreen" type="button">Full screen</button></nav>
+<main><nav id="station-tree" aria-label="Station browser"><h2>Station browser</h2><div class="tree-row"><strong>WELD-X / Station 01</strong><span id="tree-model">Loading model</span></div><div class="tree-row"><strong>↳ Robot · 6 axes</strong><span id="tree-robot">Reconstructed model</span></div><div class="tree-row"><strong>↳ Welding torch</strong><span id="tree-tcp">Not calibrated</span></div><div class="tree-row"><strong>↳ Positioner</strong><span id="tree-table">Reference pose</span></div><div class="tree-row"><strong>↳ Workpiece</strong><span id="tree-part">Not selected</span></div><div class="tree-row"><strong>↳ Weld program</strong><span id="tree-job">Not defined</span></div><button id="tree-setup">Edit station setup</button><button id="tree-program">Define weld path</button></nav><div id="view"><div id="badge">Loading original workcell…</div><div id="viewport-status">Opening station…</div><div id="camera-bar"><button id="camhome">Isometric</button><button id="camtop">Top</button><button id="camside">Side</button><button id="camwork">Focus workpiece</button><button id="camrobot">Focus robot</button></div></div>
+<aside><p id="workspace-label">Home / Workcell</p>
+<section data-workspace="home"><h2>Workcell demonstration</h2><p class="muted">Watch the authored operation, or start a new commissioning job. All workspaces share this same 3D station and job state.</p><div class="row"><button id="auto">Authored demo</button><button id="commission" class="primary">New commissioning job</button></div>
 <div id="authored"><div class="row"><button id="play">Play animation</button><button id="restart">Restart</button><select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div><input id="timeline" type="range" min="0" max="1" step=".01" value="0"><small id="time"></small></div></section>
 <div id="engineering" hidden>
-<section><h2>02 / Position workpiece</h2>
+<section data-workspace="setup"><h2>Position workpiece</h2>
 <small>Index the rotating table using its original motion data. The robot stays stationary while you select a table pose.</small>
 <input id="tablepose" aria-label="Positioner pose along authored motion" type="range" min="0" max="1" step=".1" value="0" style="width:100%;accent-color:#ffb526">
 <div id="tabletime" class="muted">Positioner not loaded</div>
 <div class="row"><button id="tablehome">Reference</button><button id="tableprev">− 5 s</button><button id="tablenext">+ 5 s</button></div>
 <small id="tablenote">Authored positioner poses; not independent motor angles.</small></section>
-<section><h2>03 / Define welding path</h2><button id="tip" class="wide">Select torch tip in 3D</button><small id="tipnote">Select the actual torch tip after entering New program.</small><button id="mount" class="wide">Attach detached torch (if needed)</button><small id="mountnote">Checking authored attachment relationships…</small>
+<section data-workspace="setup"><h2>Tool calibration</h2><button id="tip" class="wide">Select torch tip in 3D</button><small id="tipnote">Select the actual torch tip after entering New program.</small><button id="mount" class="wide">Attach detached torch (if needed)</button><small id="mountnote">Checking authored attachment relationships…</small>
 <button id="marker" class="wide">Use wrist marker (demo only)</button>
-<button id="workpiece" class="wide">Select workpiece surface in 3D</button><small id="workpiecenote">Select the actual grey part, not the blue fixture or enclosure.</small>
+<button id="axiscal" class="wide">Calibrate torch axis (tip → rear)</button><small id="axisnote">Select tip first, then a point on the straight nozzle axis behind the tip.</small></section><section data-workspace="program"><h2>Define welding path</h2><button id="workpiece" class="wide">Select workpiece surface in 3D</button><small id="workpiecenote">Select the actual grey part, not the blue fixture or enclosure.</small>
 <div class="row"><button id="pick">Pick start / end</button><button id="clear">Clear path</button></div>
 <small>Pick both points on the same moving workpiece assembly or fixed surface. Points are stored in that assembly’s local frame, so they follow the table. Changing the table pose requires a new validation.</small><div id="seamframe" class="muted"></div>
 <p><label for="orientation">Torch orientation</label><br><select id="orientation" class="wide"><option value="axis" selected>Align torch to workpiece</option><option value="hold">Hold current wrist orientation</option><option value="position">Position only (diagnostic)</option></select></p>
-<button id="axiscal" class="wide">Calibrate torch axis (tip → rear)</button><small id="axisnote">Select tip first, then a point on the straight nozzle axis behind the tip.</small>
+
 <p><label>Travel tilt: <output id="tiltval">0°</output><input id="tilt" type="range" min="-20" max="20" step="1" value="0" style="width:100%"></label><br><label><input id="flipnormal" type="checkbox"> Reverse surface normal</label><br><small>0° means perpendicular to the selected surface. Roll is free. Tilt and surface normal are geometric targets, not qualified welding settings.</small></p>
 <div class="row"><button id="example">Reachable example</button><button id="challenge">Find recovery example</button></div>
 <small>Examples search straight segments on the selected mesh, not free space. Verify that the selected surface and seam represent the intended weld.</small>
-<button id="generate" class="wide primary">Generate program</button></section>
-<section><h2>04 / Result</h2><p id="workflow-state" style="color:#ffbf47">SETUP</p><div id="status">Define a path to begin.</div><div id="metrics"></div>
-<button id="search" class="wide" disabled>Find recommended position</button><div id="recommendation"></div>
+<button id="generate" class="wide primary">Generate &amp; validate program</button><p id="program-result" class="muted">No program generated.</p><button id="goto-simulation" class="wide">Open simulation</button></section>
+<section data-workspace="simulation optimization"><h2>Validation &amp; workflow</h2><p id="workflow-state" style="color:#ffbf47">SETUP</p><div id="status">Define a path to begin.</div><div id="metrics"></div>
+</section><section data-workspace="optimization"><h2>Corrective placement</h2><button id="search" class="wide" disabled>Find recommended position</button><div id="recommendation"></div>
 <label for="engineer">Engineer (local identity)</label><input id="engineer" maxlength="100" placeholder="Engineer name" style="width:100%">
-<button id="approve" class="wide primary" disabled>Approve recommendation</button><button id="apply" class="wide" disabled>Apply approved placement</button><button id="revalidate" class="wide" disabled>Revalidate current placement</button><button id="cancel" class="wide" disabled>Cancel analysis</button>
-<div class="row"><button id="run" disabled>Run program</button><button id="stop" disabled>Stop</button></div>
-<button id="resetbase" class="wide">Reset installation position</button></section>
-<section><h2>05 / Calculated robot state</h2><div id="joints">—</div><div id="tcp">—</div><small>Calculated from the same robot model used for motion. World frame: Three.js Y-up.</small></section>
-<section id="evidence"><h2>06 / Engineering evidence</h2>
-<details open><summary>Placement optimization</summary><label>Yaw slice <select id="mapyaw"><option value="0">0°</option><option value="-0.3">−17.19°</option><option value="0.3">+17.19°</option></select></label><svg id="map" viewBox="0 0 280 260" role="img" aria-label="Evaluated robot placements"></svg><small>Green: kinematic pass · red: failed search · hollow: untested · star: recommendation. No interpolation.</small><p id="candidate-count"></p><div id="candidate-list"></div><pre id="candidate-detail"></pre></details>
-<details open><summary>Before / after &amp; diagnostics</summary><pre id="comparison">No validation yet.</pre><pre id="diagnostics">No evidence yet.</pre></details>
-<details><summary>Uncertainty sensitivity</summary><small>Optional kinematic checks, not observed ROS or physical execution.</small><button id="robust" class="wide" disabled>Run uncertainty trials</button><pre id="robust-result">Not evaluated.</pre></details>
-<details><summary>Exact job configuration</summary><pre id="jobdetails"></pre></details>
-<details><summary>Audit history &amp; report</summary><button id="export" class="wide">Export session evidence (JSON)</button><pre id="auditlog">Session started.</pre><small>Local session log, not a certified or tamper-proof audit.</small></details></section>
+<button id="approve" class="wide primary" disabled>Approve recommendation</button><button id="apply" class="wide" disabled>Apply approved placement</button><button id="revalidate" class="wide" disabled>Revalidate current placement</button></section><section data-workspace="simulation optimization analysis"><button id="cancel" class="wide" disabled>Cancel analysis</button></section><section data-workspace="simulation"><h2>Program playback</h2>
+<div class="row"><button id="run" class="primary" disabled>Run program</button><button id="pause-run" disabled>Pause</button><button id="stop" disabled>Stop</button></div><label>Playback speed <select id="run-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label><progress id="run-progress" max="1" value="0" style="width:100%"></progress><p id="playback-info" class="muted">No playback started.</p><button id="goto-opt" class="wide">Open optimization</button>
+</section><section data-workspace="setup optimization"><button id="resetbase" class="wide">Reset installation position</button></section>
+<section data-workspace="setup simulation"><h2>Calculated robot state</h2><div id="joints">—</div><div id="tcp">—</div><small>Calculated from the same robot model used for motion. World frame: Three.js Y-up.</small></section>
+<section data-workspace="setup"><h2>Manual joint jogging</h2><small>Visual kinematics only; observed motion ranges, no collision checks.</small><div id="jog-controls"></div><button id="jog-home" class="wide">Return to reference pose</button><button id="goto-program" class="wide primary">Continue to path programming</button></section><section data-workspace="simulation"><h2>Generated joint program</h2><small>Calculated waypoint samples, not RAPID or controller-ready code.</small><pre id="program-samples">No validated program.</pre><button id="export-program" class="wide" disabled>Export joint samples (CSV)</button></section><section id="evidence" data-workspace="optimization analysis"><h2>Engineering evidence</h2>
+<details data-detail-workspace="optimization" open><summary>Placement optimization</summary><label>Yaw slice <select id="mapyaw"><option value="0">0°</option><option value="-0.3">−17.19°</option><option value="0.3">+17.19°</option></select></label><svg id="map" viewBox="0 0 280 260" role="img" aria-label="Evaluated robot placements"></svg><small>Green: kinematic pass · red: failed search · hollow: untested · star: recommendation. No interpolation.</small><p id="candidate-count"></p><div id="candidate-list"></div><pre id="candidate-detail"></pre></details>
+<details data-detail-workspace="optimization analysis" open><summary>Before / after &amp; diagnostics</summary><pre id="comparison">No validation yet.</pre><pre id="diagnostics">No evidence yet.</pre></details>
+<details data-detail-workspace="analysis"><summary>Uncertainty sensitivity</summary><small>Optional kinematic checks, not observed ROS or physical execution.</small><button id="robust" class="wide" disabled>Run uncertainty trials</button><pre id="robust-result">Not evaluated.</pre></details>
+<details data-detail-workspace="analysis"><summary>Exact job configuration</summary><pre id="jobdetails"></pre></details>
+<details data-detail-workspace="analysis"><summary>Audit history &amp; report</summary><button id="export" class="wide">Export session evidence (JSON)</button><pre id="auditlog">Session started.</pre><small>Local session log, not a certified or tamper-proof audit.</small></details></section>
 </div></aside></main>
-<footer>Authored motion is prerecorded. Generated programs validate sampled seam poses and interpolation only. No collision, physics, approach/retreat, process-quality, ROS execution or industrial safety claim.</footer>
+<footer><strong id="footer-state">LOADING</strong><span>Authored demo is prerecorded. Generated paths: sampled kinematics only. Collision, physics, approach/retreat, physical welding and ROS execution not verified.</span></footer>
 <script type="module">
 import * as T from "three";
 import {GLTFLoader} from "./vendor/GLTFLoader.js";
@@ -75,14 +111,14 @@ new ResizeObserver(()=>{const w=$("view").clientWidth,h=$("view").clientHeight;i
 let model,root,links,ref,rel,axes,pivots,lo,hi,mid,parentWorld,rootPos,rootRot,rootScale,mixer,action,duration;
 let mode="auto",playing=false,busy=false,selection=null,tip=null,tipLink=5,tipName="",points=[],goalRot=null,plan=null,recommend=null,jobSeed=null,base=[0,0,0],q=Array(6).fill(0),run=null,previous=performance.now();
 let positionerRoot=null,tableBindings=[],tableOwners=new Map(),tableTime=0,pointAnchors=[],localGoalRot=null;
-let approval=null,needsValidation=false,recoveryWitness=null,appliedApproval=null,initialResult=null,rows=[],robustResult=null,history=[],cancelRequested=false,stage="SETUP",sessionId=Date.now().toString(36);
+let workspace="home",playbackPaused=false;let approval=null,needsValidation=false,recoveryWitness=null,appliedApproval=null,initialResult=null,rows=[],robustResult=null,history=[],cancelRequested=false,stage="SETUP",sessionId=Date.now().toString(36);
 let workpieceMesh=null,workpieceHit=null;let torchAxis=null,tipOwner=null;let attachments=[],externalNodes=[],attachmentReport=[];let overlay=new T.Group(),marks=new T.Group();scene.add(overlay,marks);const zero=()=>Array(6).fill(0),copy=a=>a.slice(),clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
 const wait=()=>new Promise(r=>setTimeout(r,0));
-function message(s,color="#e8edf3"){$("status").textContent=s;$("status").style.color=color;}
+function message(s,color="#e8edf3"){$("status").textContent=s;$("status").style.color=color;$("viewport-status").textContent=s;$("viewport-status").style.color=color;}
 function clearGroup(g){while(g.children.length){const o=g.children[0];g.remove(o);o.traverse(x=>{if(!o.isArrowHelper)x.geometry?.dispose();if(Array.isArray(x.material))x.material.forEach(m=>m.dispose());else x.material?.dispose();});}}
 function clearRec(){recommend=null;approval=null;clearGroup(marks);$("recommendation").textContent="";}
 function event(kind,data={}){history.push({seq:history.length+1,time:new Date().toISOString(),kind,...data});$("auditlog").textContent=history.slice(-35).reverse().map(e=>e.seq+" · "+e.kind+" · "+e.time.slice(11,19)).join("\n");}
-function setStage(value){stage=value;$("workflow-state").textContent="WORKFLOW · "+value;}
+function setStage(value){stage=value;$("workflow-state").textContent="WORKFLOW · "+value;$("footer-state").textContent=value;}
 function compact(r){return r?{ok:r.ok,solved:r.solved,count:r.count,error_mm:r.error*1000,angle_deg:r.angle*deg,max_step_deg:r.maxStep*deg,reason:r.reason,base:r.base}:null;}
 function fmtBase(b){return b.map((x,i)=>(x*(i===2?deg:1000)).toFixed(i===2?1:0)).join(" / ")+" (mm, mm, °)";}
 function configuration(){return {model:"Reconstructed WELD-X GLB",frame:"Three.js Y-up; base offsets in workcell parent frame",workpiece:workpieceMesh?.uuid||null,workpiece_name:workpieceMesh?.name||null,positioner_authored_time_s:tableTime,base:copy(base),tcp_link:tip?tipLink+1:null,tcp_local_m:tip?.toArray()||null,torch_axis_local:torchAxis?.toArray()||null,orientation_mode:$("orientation").value,held_orientation:goalRot?.toArray()||null,travel_tilt_deg:Number($("tilt").value),reverse_normal:$("flipnormal").checked,seam_world_m:points.map(p=>p.toArray()),seam_local_m:pointAnchors.map(a=>({frame:a.object.name,point:a.local.toArray(),normal:a.normal?.toArray()||null})),position_tolerance_m:POS,angular_tolerance_rad:ANG,waypoint_spacing_m:STEP,nominal_speed_m_s:SPEED,observed_joint_ranges_deg:lo?.map((v,i)=>[v*deg,hi[i]*deg])||[]};}
@@ -119,7 +155,13 @@ $("apply").disabled=busy||!!run||!recommend||!approval||approval.key!==key();
 $("revalidate").disabled=busy||!!run||!eng||!tip||points.length!==2;
 $("cancel").disabled=!busy;$("robust").disabled=busy||!!run||!plan?.ok||needsValidation;
 $("run").disabled=busy||!!run||!eng||!plan?.ok||needsValidation||plan.key!==key();diagnostics();
-$("stop").disabled=!run;$("engineering").hidden=!eng;$("authored").hidden=eng;
+$("stop").disabled=!run;$("pause-run").disabled=!run;$("pause-run").textContent=playbackPaused?"Resume":"Pause";$("engineering").hidden=!eng;$("authored").hidden=eng;
+$("export-program").disabled=!plan?.ok||needsValidation||plan.key!==key();
+$("program-result").textContent=plan?(plan.ok?"Validated "+plan.solved+"/"+plan.count+" waypoints.":"Failed: "+plan.reason):"No current validated program.";
+$("tree-model").textContent=ready?"Latest GLB loaded":"Loading / unavailable";$("tree-tcp").textContent=tip?(torchAxis?"Tip + axis selected":"Tip selected"):"Not calibrated";$("tree-table").textContent=tableTime.toFixed(1)+" s authored pose";$("tree-part").textContent=workpieceMesh?(workpieceMesh.name||"Selected mesh"):"Not selected";$("tree-job").textContent=plan?(plan.ok?"Validated · "+plan.count+" points":"Validation failed"):points.length===2?"Seam defined":"Not defined";
+$("program-samples").textContent=plan?.ok?["#   J1      J2      J3      J4      J5      J6 (deg)",...plan.samples.map((s,i)=>String(i+1).padStart(2)+"  "+s.map(a=>(a*deg).toFixed(2).padStart(7)).join(" "))].join("\n"):"No validated program.";
+for(const x of document.querySelectorAll("#jog-controls input"))x.disabled=!ready||!eng||busy||!!run;$("jog-home").disabled=!ready||!eng||busy||!!run;
+
 }
 function baseMatrix(b){const pos=rootPos.clone().add(V(b[0],b[1],0));const rot=new T.Quaternion().setFromAxisAngle(V(0,0,1),b[2]).multiply(rootRot);return M().compose(pos,rot,rootScale);}
 function fk(angles,b,write=false,tcpDelta=null){
@@ -138,7 +180,7 @@ if(!tip)return null;
 const tool=worldBase.clone().multiply(result[tipLink]),pos=tip.clone().add(tcpDelta||V()).applyMatrix4(tool),rot=new T.Quaternion().setFromRotationMatrix(tool).normalize();
 return {pos,rot,dir:torchAxis?torchAxis.clone().applyQuaternion(rot).normalize():null,jointAxes,jointPivots};
 }
-function showState(){const f=fk(q,base,true);$("joints").textContent=q.map((a,i)=>"J"+(i+1)+"  "+(a*deg).toFixed(2)+"°").join("   ");
+function showState(){const f=fk(q,base,true);for(let i=0;i<6;i++){const s=$("jog-"+i),v=$("jogval-"+i);if(s)s.value=q[i]*deg;if(v)v.textContent=(q[i]*deg).toFixed(1)+"°";}$("joints").textContent=q.map((a,i)=>"J"+(i+1)+"  "+(a*deg).toFixed(2)+"°").join("   ");
 $("tcp").textContent=f?"X "+f.pos.x.toFixed(3)+"   Y "+f.pos.y.toFixed(3)+"   Z "+f.pos.z.toFixed(3)+" m":"TCP not selected";
 }
 function rotationError(target,current){const d=target.clone().multiply(current.clone().invert()).normalize();if(d.w<0)d.set(-d.x,-d.y,-d.z,-d.w);const v=V(d.x,d.y,d.z),n=v.length();return n<1e-10?V():v.multiplyScalar(2*Math.atan2(n,d.w)/n);}
@@ -297,8 +339,8 @@ function invalidate(){plan=null;needsValidation=false;clearRec();resetEvidence()
 function setPoints(a,b,seed=null,orientation=null){clearAnchors();points=[a.clone(),b.clone()];jobSeed=seed?copy(seed):null;goalRot=orientation||fk(q,base).rot;selection=null;describeAnchor();invalidate();}
 function present(result){plan=result;plan.key=key();needsValidation=false;robustResult=null;if(!initialResult)initialResult=result;setStage(result.ok?"VALIDATED · KINEMATIC":"DETECT · FAILED");event("validation",{result:compact(result)});draw(result.ok?0x53e09a:0xff555f);message(result.ok?"KINEMATIC PROGRAM PASSED":"PROGRAM NOT FEASIBLE IN TESTED CONFIGURATION",result.ok?"#53e09a":"#ff777c");$("metrics").textContent=result.reason+"\nValidated prefix: "+result.solved+" / "+result.count+" waypoints\nSeam: "+(result.distance*1000).toFixed(1)+" mm\nNominal seam time: "+(result.distance/SPEED).toFixed(1)+" s\n"+(result.ok?"Max sampled/interpolated error: "+(result.error*1000).toFixed(2)+" mm\nMax joint step: "+(result.maxStep*deg).toFixed(1)+"°\nOrientation: "+($("orientation").value==="position"?"not constrained":(result.angle*deg).toFixed(2)+"° max sampled error"):"No execution permitted.");sync();}
 async function task(fn){if(busy||run)return;busy=true;cancelRequested=false;sync();try{await wait();checkCancel();await fn();}catch(e){message(e.message,"#ff777c");event(cancelRequested?"analysis_cancelled":"analysis_error",{message:e.message});console.error(e);}finally{busy=false;cancelRequested=false;sync();}}
-function enter(){playing=false;event("new_program");baseMatrix([0,0,0]).decompose(root.position,root.quaternion,root.scale);for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}action.reset().play();mixer.setTime(0);mode="engineering";applyTablePose(0);base=[0,0,0];q=zero();points=[];clearAnchors();clearWorkpiece();selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";}
-function authored(){resetEvidence();setStage("AUTHORED");needsValidation=false;points=[];clearWorkpiece();applyTablePose(0);clearAnchors();for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}run=null;playing=false;mode="auto";selection=null;clearGroup(overlay);clearRec();plan=null;base=[0,0,0];baseMatrix(base).decompose(root.position,root.quaternion,root.scale);action.reset().play();mixer.setTime(0);$("play").textContent="Play animation";$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";sync();}
+function enter(){if(busy||run||!root)return;playing=false;event("new_program");baseMatrix([0,0,0]).decompose(root.position,root.quaternion,root.scale);for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}action.reset().play();mixer.setTime(0);mode="engineering";applyTablePose(0);base=[0,0,0];q=zero();points=[];clearAnchors();clearWorkpiece();selection=null;jobSeed=null;invalidate();showState();$("badge").textContent="KINEMATIC COMMISSIONING · NOT ROS CONTROL";$("play").textContent="Play animation";openWorkspace("setup");}
+function authored(){if(busy||run||!root)return;resetEvidence();setStage("AUTHORED");needsValidation=false;points=[];clearWorkpiece();applyTablePose(0);clearAnchors();for(const a of attachments){a.original.decompose(a.object.position,a.object.quaternion,a.object.scale);a.object.updateMatrix();}run=null;playing=false;mode="auto";selection=null;clearGroup(overlay);clearRec();plan=null;base=[0,0,0];baseMatrix(base).decompose(root.position,root.quaternion,root.scale);action.reset().play();mixer.setTime(0);$("play").textContent="Play animation";$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";message("Authored operation ready.");openWorkspace("home");sync();}
 function selectedTip(hit,index,owner=null){torchAxis=null;tipOwner=owner;$("axisnote").textContent="Select rear point on the straight nozzle axis to calibrate.";tipLink=index;tip=links[index].worldToLocal(hit.clone());tipName="User-selected TCP on assembly "+(index+1);$("tipnote").textContent=tipName;points=[];clearAnchors();selection=null;invalidate();showState();$("badge").textContent="TCP selected · select seam start and end";}
 function isUnder(o,ancestor){for(let p=o;p;p=p.parent)if(p===ancestor)return true;return false;}
 function depth(o){let n=0;for(let p=o.parent;p;p=p.parent)n++;return n;}
@@ -434,14 +476,24 @@ for(const source of ["base","fixture","TCP"]){for(let i=0;i<28;i++){checkCancel(
 const scenario=makePath(a,z,job.orientation,plan.samples[0]);const result=testPath(scenario,b,delta);results.push({source,kind:boundary?"boundary":"random",ok:result.ok,reason:result.reason,base:b,fixture_offset_m:a.clone().sub(job.a).toArray(),tcp_offset_m:delta.toArray()});message("Kinematic uncertainty trial "+results.length+" / 84…");if(i%2===0)await wait();}}
 robustResult={trials:results,summary:["Kinematic replanning only; no physical reliability claim.",...["base","fixture","TCP"].map(source=>{const group=results.filter(x=>x.source===source),mc=group.filter(x=>x.kind==="random"),bc=group.filter(x=>x.kind==="boundary");return source+": "+mc.filter(x=>x.ok).length+"/20 random, "+bc.filter(x=>x.ok).length+"/8 boundary passed";})].join("\n")};event("uncertainty_completed",{summary:robustResult.summary});message("Uncertainty checks complete. Inspect engineering evidence.");});
 $("resetbase").onclick=()=>{base=[0,0,0];q=zero();showState();invalidate();};
-$("run").onclick=()=>{if(!plan?.ok||busy||needsValidation||plan.key!==key())return;event("kinematic_playback_started");setStage("EXECUTE · KINEMATIC");selection=null;run={elapsed:0,samples:plan.samples,seconds:Math.max(.5,plan.distance/SPEED)};q=copy(run.samples[0]);showState();message("Running generated seam in kinematic simulation…","#53e09a");sync();};
-$("stop").onclick=()=>{run=null;event("kinematic_playback_stopped");setStage("STOPPED");message("Playback stopped. Validated program retained.");sync();};
+$("run").onclick=()=>{if(!plan?.ok||busy||needsValidation||plan.key!==key())return;playbackPaused=false;$("run-progress").value=0;event("kinematic_playback_started");setStage("EXECUTE · KINEMATIC");selection=null;run={elapsed:0,samples:plan.samples,seconds:Math.max(.5,plan.distance/SPEED)};q=copy(run.samples[0]);showState();message("Running generated seam in kinematic simulation…","#53e09a");sync();};
+$("pause-run").onclick=()=>{if(run){playbackPaused=!playbackPaused;sync();}};
+$("stop").onclick=()=>{run=null;playbackPaused=false;event("kinematic_playback_stopped");setStage("STOPPED");message("Playback stopped. Validated program retained.");sync();};
 function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-previous)/1000);previous=now;if(mode==="auto"&&action){if(playing)mixer.update(dt*Number($("speed").value));$("timeline").value=action.time;$("time").textContent=action.time.toFixed(1)+" / "+duration.toFixed(1)+" s";}
-if(run){run.elapsed+=dt;const u=Math.min(1,run.elapsed/run.seconds)*(run.samples.length-1),i=Math.min(run.samples.length-2,Math.floor(u)),t=u-i;q=run.samples[i].map((v,k)=>v+(run.samples[i+1][k]-v)*t);showState();if(u>=run.samples.length-1){run=null;event("kinematic_playback_complete");setStage("COMPLETE · KINEMATIC");message("GENERATED SEAM COMPLETE · KINEMATIC ONLY","#53e09a");sync();}}
+if(run&&!playbackPaused){run.elapsed+=dt*Number($("run-speed").value);$("run-progress").value=Math.min(1,run.elapsed/run.seconds);$("playback-info").textContent=Math.min(run.seconds,run.elapsed).toFixed(1)+" / "+run.seconds.toFixed(1)+" s nominal seam time";const u=Math.min(1,run.elapsed/run.seconds)*(run.samples.length-1),i=Math.min(run.samples.length-2,Math.floor(u)),t=u-i;q=run.samples[i].map((v,k)=>v+(run.samples[i+1][k]-v)*t);showState();if(u>=run.samples.length-1){run=null;playbackPaused=false;event("kinematic_playback_complete");setStage("COMPLETE · KINEMATIC");message("GENERATED SEAM COMPLETE · KINEMATIC ONLY","#53e09a");sync();}}
 controls.update();renderer.render(scene,camera);}
 function viewPreset(kind){if(!model)return;const target=kind==="work"?(workpieceMesh||positionerRoot||model):kind==="robot"?root:model;const box=new T.Box3().setFromObject(target),center=box.getCenter(V()),size=box.getSize(V()),r=Math.max(size.x,size.y,size.z,.1);const d=kind==="top"?V(0,2,.001):kind==="side"?V(2,.2,0):V(1.15,.85,1.15);camera.position.copy(center).add(d.multiplyScalar(r));controls.target.copy(center);controls.update();}
 for(const [id,kind] of [["camhome","home"],["camtop","top"],["camside","side"],["camwork","work"],["camrobot","robot"]])$(id).onclick=()=>viewPreset(kind);
-event("session_started");renderCandidates();sync();requestAnimationFrame(frame);
+const workspaceLabels={home:"Home / Workcell",setup:"Setup / Station & tool",program:"Path & Program / Welding job",simulation:"Simulation / Validation & playback",optimization:"Optimization / Recovery",analysis:"Analysis / Engineering report"};
+function openWorkspace(name){if(!workspaceLabels[name])return;workspace=name;for(const b of document.querySelectorAll("[data-tab]"))b.setAttribute("aria-selected",String(b.dataset.tab===name));for(const section of document.querySelectorAll("[data-workspace]"))section.hidden=!section.dataset.workspace.split(" ").includes(name);for(const d of document.querySelectorAll("[data-detail-workspace]"))d.hidden=!d.dataset.detailWorkspace.split(" ").includes(name);$("workspace-label").textContent=workspaceLabels[name];document.querySelector("aside").scrollTop=0;}
+function navigate(name){if(name!=="home"&&mode!=="engineering"){if(!root||busy||run)return;enter();}openWorkspace(name);}
+for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>navigate(b.dataset.tab);
+for(const [id,name] of [["tree-setup","setup"],["tree-program","program"],["goto-program","program"],["goto-simulation","simulation"],["goto-opt","optimization"]])$(id).onclick=()=>navigate(name);
+$("fullscreen").onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(e){message("Fullscreen unavailable: "+e.message);}};
+function installJog(){for(let i=0;i<6;i++){const row=document.createElement("div");row.className="jog-row";const label=document.createElement("label"),slider=document.createElement("input"),value=document.createElement("output");label.textContent="J"+(i+1);label.htmlFor="jog-"+i;slider.id="jog-"+i;slider.type="range";slider.min=lo[i]*deg;slider.max=hi[i]*deg;slider.step="0.1";slider.value=0;value.id="jogval-"+i;value.textContent="0°";slider.oninput=()=>{if(mode!=="engineering"||busy||run)return;q[i]=clamp(Number(slider.value)*rad,i);showState();};row.append(label,slider,value);$("jog-controls").append(row);}}
+$("jog-home").onclick=()=>{if(mode==="engineering"&&!busy&&!run){q=zero();showState();}};
+$("export-program").onclick=()=>{if(!plan?.ok||needsValidation||plan.key!==key())return;const csv=["waypoint,J1_deg,J2_deg,J3_deg,J4_deg,J5_deg,J6_deg",...plan.samples.map((s,i)=>[i+1,...s.map(a=>(a*deg).toFixed(6))].join(","))].join("\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));const a=document.createElement("a");a.href=url;a.download="weldx-kinematic-samples.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+openWorkspace("home");event("session_started");renderCandidates();sync();requestAnimationFrame(frame);
 try{const [gltf,response]=await Promise.all([new GLTFLoader().loadAsync("./workcell.glb"),fetch("./robot_analysis.json")]);if(!response.ok)throw Error("Robot analysis not available");const analysis=await response.json();model=gltf.scene;
 const cell=model.getObjectByName("WELDX_WORKCELL_ROOT");if(!cell)throw Error("Primary workcell missing");let top=cell;while(top.parent&&top.parent!==model)top=top.parent;for(const c of [...model.children])if(c!==top)model.remove(c);model.getObjectByName("WELDX_WORKCELL_ROOT.001")?.removeFromParent();scene.add(model);
 root=model.getObjectByName("WELDX_ROBOT_ROOT");if(!root||analysis.length!==6)throw Error("Unexpected robot asset or reconstruction data");links=analysis.map(a=>root.getObjectByName(a.child));if(links.some(l=>!l||l.parent!==root))throw Error("Robot hierarchy differs from reconstruction");
@@ -449,7 +501,7 @@ mixer=new T.AnimationMixer(model);if(!gltf.animations[0])throw Error("Authored a
 rootPos=root.position.clone();rootRot=root.quaternion.clone();rootScale=root.scale.clone();parentWorld=root.parent.matrixWorld.clone();ref=links.map(l=>{l.updateMatrix();return l.matrix.clone();});rel=ref.map((m,i)=>i?ref[i-1].clone().invert().multiply(m):m.clone());
 axes=analysis.map(a=>V(...a.axis_candidate).normalize());pivots=analysis.map(a=>V(...a.pivot_candidate_m));lo=analysis.map(a=>Math.min(0,a.minimum_angle_deg)*rad);hi=analysis.map(a=>Math.max(0,a.maximum_angle_deg)*rad);mid=lo.map((x,i)=>(x+hi[i])/2);
 analyzeAttachments(gltf.animations[0]);
-setupTable(gltf.animations[0]);
-const box=new T.Box3().setFromObject(model),center=box.getCenter(V()),size=box.getSize(V()),r=Math.max(size.x,size.y,size.z,.1);camera.position.copy(center).add(V(r*1.15,r*.85,r*1.15));controls.target.copy(center);controls.update();$("timeline").max=duration;mixer.addEventListener("finished",()=>{playing=false;$("play").textContent="Play animation";});$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";sync();
+setupTable(gltf.animations[0]);installJog();
+const box=new T.Box3().setFromObject(model),center=box.getCenter(V()),size=box.getSize(V()),r=Math.max(size.x,size.y,size.z,.1);camera.position.copy(center).add(V(r*1.15,r*.85,r*1.15));controls.target.copy(center);controls.update();$("timeline").max=duration;mixer.addEventListener("finished",()=>{playing=false;$("play").textContent="Play animation";});$("badge").textContent="AUTHORED ANIMATION · PRERECORDED";setStage("STATION READY");message("Authored operation ready. Play animation or start a commissioning job.");sync();
 }catch(e){root=null;$("badge").textContent="Startup failed: "+e.message;console.error(e);sync();}
 </script></body></html>
