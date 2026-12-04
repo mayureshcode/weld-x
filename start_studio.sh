@@ -1,30 +1,23 @@
 #!/usr/bin/env bash
-
-set -e
-
+# Single-workstation demonstration. No ROS process or physical motion commanded.
+set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
-
-mkdir -p .runtime/animation_studio
-
-cp studio/index.html .runtime/animation_studio/
-cp studio/commissioning.html .runtime/animation_studio/
-cp studio/kinematics.js .runtime/animation_studio/
-cp studio/telemetry.py .runtime/animation_studio/
-cp studio/robot_analysis.json .runtime/animation_studio/
-
-ln -sfn "$ROOT/dashboard/vendor" \
-.runtime/animation_studio/vendor
-
-ln -sfn "$ROOT/assets_vnext/source/WELD-X_final.glb" \
-.runtime/animation_studio/workcell.glb
-
-echo "======================================"
-echo "WELD-X Interactive Kinematics Studio"
-echo "Animation: http://127.0.0.1:8767"
-echo "Commissioning: http://127.0.0.1:8767/commissioning.html"
-echo "======================================"
-
-exec python3 -m http.server 8767 \
---bind 127.0.0.1 \
---directory .runtime/animation_studio
+SOURCE="$ROOT/assets_vnext/source/WELD-X_final.glb"
+[[ -s "$SOURCE" ]] || { echo "Missing workcell GLB: $SOURCE" >&2; exit 2; }
+[[ -s "$ROOT/studio/robot_analysis.json" ]] || { echo "Missing reconstructed robot parameters" >&2; exit 2; }
+[[ -s "$ROOT/dashboard/vendor/three.module.min.js" ]] || { echo "Missing bundled Three.js" >&2; exit 2; }
+PORT="${WELDX_DEMO_PORT:-8767}"
+RUNTIME="$ROOT/.runtime/animation_studio"
+mkdir -p "$RUNTIME"
+cp studio/commissioning.html "$RUNTIME/index.html"
+cp studio/commissioning.html "$RUNTIME/commissioning.html"
+# Keep historical animation viewer available as a backup, not the default UI.
+cp studio/index.html "$RUNTIME/legacy-animation.html"
+cp studio/kinematics.js studio/telemetry.py studio/robot_analysis.json "$RUNTIME/"
+ln -sfn "$ROOT/dashboard/vendor" "$RUNTIME/vendor"
+ln -sfn "$SOURCE" "$RUNTIME/workcell.glb"
+echo "WELD-X | Unified offline commissioning workstation"
+echo "Open http://127.0.0.1:$PORT/"
+echo "Kinematic simulation only. Original ROS launcher is unchanged."
+exec python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$RUNTIME"
